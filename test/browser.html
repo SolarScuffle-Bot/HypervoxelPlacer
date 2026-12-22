@@ -14,8 +14,8 @@
 	import {ready, renderer} from "./index.js"
 	import {TESSERACT_QUAD_INDICES as quads, TESSERACT_VERTICES4 as corners} from "./src/Vertices.js"
 	import {cameraMatrices,projectGuide} from "./src/Projection.js"
-	import {drawGuides} from "./src/Guides.js"
-	import {canvas,guideContext} from "./src/Canvas.js"
+	import {drawGrid,drawGuides} from "./src/Guides.js"
+	import {canvas,guideContext,hud} from "./src/Canvas.js"
 	import * as Ui from "./src/Ui.js"
 	import * as game from "./src/GameState.js"
 
@@ -110,6 +110,33 @@
 		check(await pendingCamera.then(()=>false,()=>true) && game.focus4.target[0] === 2,"Pending load lost cursor")
 		await game.loadStateFile(file(empty))
 		const base = JSON.parse(empty)
+		// At this zoom a single voxel sits well inside the central region.
+		// Count actual grid pixels beyond it without drawing the border or HUD.
+		for (const distance4 of [1.65, 2]) {
+			const {width,height} = canvas
+			hud.clearRect(-width/2,-height/2,width,height)
+			drawGrid(cameraMatrices({...base,distance4},width,height))
+			const data = hud.getImageData(0,0,width,height).data
+			const radius = Math.min(width,height)*0.36
+			let outer = 0
+			for (let y=0; y<height; y++) for (let x=0; x<width; x++) {
+				if (data[4*(y*width+x)+3] && Math.max(Math.abs(x-width/2),Math.abs(y-height/2))>radius) outer++
+			}
+			check(outer>radius,"Grid stops near the focused voxel at "+distance4)
+		}
+		// An almost head-on lattice line used to swing across the full cube
+		// between these two views despite a subpixel camera movement.
+		function gridFrame(xy4) {
+			hud.clearRect(-canvas.width/2,-canvas.height/2,canvas.width,canvas.height)
+			drawGrid(cameraMatrices({...base,distance4:1.000001,xy4},canvas.width,canvas.height))
+			return hud.getImageData(0,0,canvas.width,canvas.height).data
+		}
+		const beforeTurn = gridFrame(0), afterTurn = gridFrame(0.000001)
+		let flashes = 0
+		for (let i=3; i<beforeTurn.length; i+=4)
+			if (Math.abs(beforeTurn[i]-afterTurn[i])>12) flashes++
+		check(flashes < Math.min(canvas.width,canvas.height)/2, "Grid flashed across "+flashes+" pixels")
+		hud.clearRect(-canvas.width/2,-canvas.height/2,canvas.width,canvas.height)
 		const scratch = document.createElement("canvas")
 		scratch.width = canvas.width
 		scratch.height = canvas.height

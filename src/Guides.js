@@ -1,6 +1,6 @@
 import * as Canvas from "./Canvas.js"
 import * as M4 from "./Math/Mat4D.js"
-import { projectGuide, clipGuide, gridScale, gridTicks, gridSegment } from "./Projection.js"
+import { projectGuide, clipGuide, gridTicks, gridSegment } from "./Projection.js"
 
 const colors = ["#F00", "#0F0", "#00F", "#FF0"]
 const cursor = ["#F99", "#9F9", "#99F", "#FF9"]
@@ -119,19 +119,17 @@ export function drawGuides(camera, target, ui) {
 export function drawGrid(camera) {
 	// Keep the wireframe visible over solid voxels, like the clipping border.
 	const c = Canvas.hud
-	const { step } = gridScale(camera, Canvas.min)
-	const focus = camera.focus
-	const ticks = focus.map(x => gridTicks(x, step))
+	const focus = /** @type {Vector4} */ (camera.focus.map(Math.round))
+	const ticks = focus.map(gridTicks)
 	c.save()
 	c.lineWidth = 0.65
 	for (let axis = 0; axis < 4; axis++) {
 		const [u, v, w] = [0, 1, 2, 3].filter(i => i !== axis)
-		const inner = new Path2D(), outer = new Path2D()
+		c.strokeStyle = cursor[axis]
+		const lines = new Path2D()
 		for (const i of ticks[u]) for (const j of ticks[v]) for (const k of ticks[w]) {
-			// Limit the number of parallel rows, never the length of a line.
-			const distance = Math.hypot(i - focus[u], j - focus[v], k - focus[w]) / step
-			if (distance > 2) continue
-			const path = distance > 1.25 ? outer : inner
+			// Include the focused cell and its immediate neighbors at every zoom.
+			if (Math.hypot(i - focus[u], j - focus[v], k - focus[w]) > 2) continue
 			/** @type {Vector4} */
 			const p = [...focus]
 			p[u] = i
@@ -139,18 +137,23 @@ export function drawGrid(camera) {
 			p[w] = k
 			const ends = gridSegment(camera, p, axis)
 			if (!ends) continue
-			const segment = clipGuide(M4.mul_4x4_4x1(camera.project3, ends[0]), M4.mul_4x4_4x1(camera.project3, ends[1]))
+			const segment = clipGuide(
+				M4.mul_4x4_4x1(camera.project3, ends.start),
+				M4.mul_4x4_4x1(camera.project3, ends.end),
+			)
 			if (!segment) continue
 			const [a, b] = segment.map(screen)
 			if (!a || !b) continue
+			const path = ends.opacity === 1 ? lines : new Path2D()
 			path.moveTo(a[0], a[1])
 			path.lineTo(b[0], b[1])
+			if (path !== lines) {
+				c.globalAlpha = 0.24 * ends.opacity
+				c.stroke(path)
+			}
 		}
-		c.strokeStyle = cursor[axis]
 		c.globalAlpha = 0.24
-		c.stroke(inner)
-		c.globalAlpha = 0.115
-		c.stroke(outer)
+		c.stroke(lines)
 	}
 	c.restore()
 }

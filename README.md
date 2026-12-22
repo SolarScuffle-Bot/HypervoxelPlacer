@@ -26,7 +26,7 @@ See the [WebGPU review](WEBGPU.md) for rendering choices, compatibility limits a
 | H | Toggle the historical Hopf camera around the world origin |
 | 1, 2, 3, 4 | Toggle HUD, origin axes, cursor style and axis labels |
 | 5 | Toggle 4D clipping (on by default) |
-| 6 | Toggle projected 4D grid (off by default). Lines follow voxel edges and extend to the projection boundary. Zooming out increases spacing in 1–2–5 steps. |
+| 6 | Toggle projected 4D grid (off by default). Lines follow voxel edges and extend to the projection boundary. Spacing stays at one voxel at every zoom. |
 | 9 / 0 | Download JSON / open a JSON build |
 
 Ctrl acts on key-down, so pressing Ctrl as part of a browser shortcut can reset or recenter the camera. Wheel input over the sliders still controls the camera. The orthogonal projections are available through `GameState.setProjection(projection4, projection5)`. The first argument controls 3D-to-2D, the second 4D-to-3D. Use 0 for perspective or 1 for orthogonal. The HUD shows the current clipping state. See [4D clipping and measurements](CLIPPING.md).

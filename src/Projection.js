@@ -95,8 +95,7 @@ export function cameraMatrices(state, width, height, clip4D = true) {
 		screen.set(origin4, 16)
 	} else screen[19] = 1
 	const focus = state.use_hopf_coordinates ? M4.ZERO : state.focus4
-	const focusScale = state.currentProjection5 ? 1 : k * (distance - near)
-	return { view4, handedness, parallel: !!state.currentProjection5, focus, focusScale, project3, clip4D, screen4, origin4, clip, eye, forward, near, far, offset, uniforms, count, transforms, anchor, range }
+	return { view4, handedness, parallel: !!state.currentProjection5, focus, project3, clip4D, screen4, origin4, clip, eye, forward, near, far, offset, uniforms, count, transforms, anchor, range }
 }
 
 /** @param {Camera} camera @param {Vector4} position */
@@ -129,29 +128,11 @@ export function clipGuide(a, b) {
 	return [point(start), point(end)]
 }
 
-/** Choose a 1–2–5 interval from the world scale at the focal plane.
- * @param {Camera} camera @param {number} pixels */
-export function gridScale(camera, pixels) {
-	const radius = camera.focusScale
-	const w = radius * camera.project3[15]
-	// Target about 105 CSS pixels per interval at the focal plane, down to one voxel.
-	const desired = Math.max(1, 105 * w / pixels)
-	const decade = 10 ** Math.floor(Math.log10(desired))
-	const fraction = desired / decade
-	const step = decade * (fraction < 1.5 ? 1 : fraction < 3.5 ? 2 : fraction < 7.5 ? 5 : 10)
-	return { step, radius }
-}
-
-/** Voxel centers are integers. Keep every grid level on half-integer boundaries.
- * Each additional coordinate multiplies the number of lines in the other axes.
- * @param {number} center @param {number} step */
-export function gridTicks(center, step) {
-	const phase = -0.5
-	const first = Math.ceil((center - phase) / step - 2)
-	const last = Math.floor((center - phase) / step + 2)
-	const ticks = []
-	for (let i = first; i <= last; i++) ticks.push(phase + i * step)
-	return ticks
+/** Unit-spaced voxel boundaries around the focus, independent of both cameras' zoom.
+ * @param {number} center */
+export function gridTicks(center) {
+	const c = Math.round(center)
+	return [c - 1.5, c - 0.5, c + 0.5, c + 1.5]
 }
 
 /** Intersect a projected 4D lattice line with the intermediate cube.
@@ -164,7 +145,11 @@ export function gridSegment(camera, point, axis) {
 	const direction = [0, 1, 2].map(i => d[i] * q[3] - q[i] * d[3])
 	const magnitude = direction.map(Math.abs)
 	const pivot = magnitude.indexOf(Math.max(...magnitude))
-	if (!direction[pivot]) return null
+	// A line through the projection center collapses to a point. Extending
+	// its roundoff error to the cube faces would flash a full-length line.
+	const strength = Math.min(1, Math.hypot(...direction) / 0.1)
+	const opacity = strength * strength * (3 - 2 * strength)
+	if (opacity * 0.24 < 0.5 / 255) return null
 	// Anchor the line where its strongest component crosses zero.
 	const origin = direction.map((_, i) => (q[i] * d[pivot] - d[i] * q[pivot]) / direction[pivot])
 	let low = -Infinity, high = Infinity
@@ -181,5 +166,5 @@ export function gridSegment(camera, point, axis) {
 	}
 	/** @param {number} t @returns {Vector4} */
 	const endpoint = t => [origin[0] + t * direction[0], origin[1] + t * direction[1], origin[2] + t * direction[2], 1]
-	return [endpoint(low), endpoint(high)]
+	return { start: endpoint(low), end: endpoint(high), opacity }
 }

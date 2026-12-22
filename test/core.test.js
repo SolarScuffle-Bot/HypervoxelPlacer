@@ -7,7 +7,7 @@ import * as M4 from "../src/Math/Mat4D.js"
 import * as M5 from "../src/Math/Mat5D.js"
 import * as Spring from "../src/Math/Spring.js"
 import * as M3 from "../src/Math/Mat3D.js"
-import { cameraMatrices, projectGuide, clipGuide, gridScale, gridTicks, gridSegment } from "../src/Projection.js"
+import { cameraMatrices, projectGuide, clipGuide, gridTicks, gridSegment } from "../src/Projection.js"
 import { serializeSnapshot, parseSnapshot } from "../src/BuildFormat.js"
 
 test("lookAlong basis getters match the basis and position in each matrix", () => {
@@ -334,20 +334,15 @@ test("4D clipping is optional, leaves the final transform intact and keeps cross
 
 test("unit grid follows voxel corners and never subdivides them", () => {
 	for (const center of [-10000000, -1, 0, 4, 10000000])
-		assert.deepEqual(gridTicks(center, 1), [center - 1.5, center - 0.5, center + 0.5, center + 1.5])
-	for (const distance4 of [0.001, 0.933, 1.026, 2]) {
-		const camera = cameraMatrices({ ...state, distance4 }, 1920, 1080)
-		assert.equal(gridScale(camera, 1080).step, 1)
-	}
+		assert.deepEqual(gridTicks(center), [center - 1.5, center - 0.5, center + 0.5, center + 1.5])
 })
 
-test("coarse grids stay on voxel boundaries with bounded neighboring rows", () => {
-	for (const center of [-29.12, -2, 0, 1.75, 10, 10000000]) {
-		for (const step of [1, 2, 5, 10, 100, 5e8]) {
-			const ticks = gridTicks(center, step)
-			assert.ok(ticks.length >= 4 && ticks.length <= 5)
-			assert.ok(ticks[0] <= center && ticks[ticks.length - 1] >= center)
-			assert.ok(ticks.every((x, i) => Number.isInteger(x + 0.5) && x === ticks[0] + i * step))
+test("zoom never changes grid spacing or removes neighboring rows", () => {
+	for (const distance4 of [0.001, 0.933, 1.026, 2, 30, 1e8]) {
+		for (const distance3 of [0.5, 3, 1e6]) {
+			const camera = cameraMatrices({ ...state, distance4, distance3 }, 900, 700)
+			for (const center of camera.focus)
+				assert.deepEqual(gridTicks(center), [-1.5, -0.5, 0.5, 1.5])
 		}
 	}
 })
@@ -360,8 +355,8 @@ test("grid lines cross voxel edges and reach both cube faces after rotation", ()
 			const p = [0.5, -0.5, 0.5, -0.5]
 			const ends = gridSegment(camera, p, axis)
 			assert.ok(ends)
-			for (const end of ends) close(Math.max(...end.slice(0, 3).map(Math.abs)), 1)
-			const [a, b] = ends
+			for (const end of [ends.start, ends.end]) close(Math.max(...end.slice(0, 3).map(Math.abs)), 1)
+			const {start: a, end: b} = ends
 			const delta = M3.sub([b[0], b[1], b[2]], [a[0], a[1], a[2]])
 			for (const x of [-0.5, 0.5]) {
 				p[axis] = x
@@ -372,25 +367,12 @@ test("grid lines cross voxel edges and reach both cube faces after rotation", ()
 	}
 })
 
-test("grid spacing follows both perspective zooms in 1–2–5 steps", () => {
-	const scale = (distance4 = 2, distance3 = 3) =>
-		gridScale(cameraMatrices({ ...state, distance4, distance3 }, 800, 450), 450).step
-	assert.ok(scale(0.3) < scale() && scale() < scale(12))
-	assert.ok(scale(2, 12) > scale())
-	for (const distance of [0.001, 0.933, 1.026, 2, 5, 10, 50]) {
-		const step = scale(distance)
-		assert.ok([1, 2, 5].includes(Math.round(step / 10 ** Math.floor(Math.log10(step)))))
-	}
-})
-
-test("grid spacing repeats every decade through extreme zoom-out", () => {
-	for (let decade = 10; decade <= 1e8; decade *= 10) {
-		for (const multiple of [1, 2, 5]) {
-			const distance = multiple * decade
-			const zoom3 = cameraMatrices({ ...state, distance4: 2, distance3: distance }, 800, 300)
-			const zoom4 = cameraMatrices({ ...state, distance4: distance, distance3: 3 }, 800, 450)
-			assert.equal(gridScale(zoom3, 300).step, distance)
-			assert.equal(gridScale(zoom4, 450).step, distance)
+test("a grid line through the projection center cannot flash across the cube", () => {
+	for (const xy4 of [-1e-6, 0, 1e-6]) {
+		for (const distance4 of [0.999999, 1, 1.000001]) {
+			const camera = cameraMatrices({ ...state, xy4, distance4 }, 900, 700)
+			assert.equal(gridSegment(camera, [0, -0.5, -0.5, -0.5], 0), null)
+			assert.equal(gridSegment(camera, [0, 0.5, 0.5, 0.5], 0)?.opacity, 1)
 		}
 	}
 })

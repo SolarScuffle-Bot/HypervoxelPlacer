@@ -17,6 +17,13 @@
 	<canvas id="Canvas" aria-label="Hypervoxel editor"></canvas>
 	<canvas id="Hud" aria-hidden="true"></canvas>
 	<output id="message" role="status"></output>
+	<!-- Refresh the grid modules together across GitHub Pages cache lifetimes. -->
+	<script type="importmap">
+	{"imports":{
+		"./src/Guides.js":"./src/Guides.js?v=unit-grid",
+		"./src/Projection.js":"./src/Projection.js?v=unit-grid"
+	}}
+	</script>
 	<script type="module" src="./index.js"></script>
 </body>
 </html>
