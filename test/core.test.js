@@ -7,7 +7,7 @@ import * as M4 from "../src/Math/Mat4D.js"
 import * as M5 from "../src/Math/Mat5D.js"
 import * as Spring from "../src/Math/Spring.js"
 import * as M3 from "../src/Math/Mat3D.js"
-import { cameraMatrices, projectGuide, clipGuide, gridScale, gridTicks } from "../src/Projection.js"
+import { cameraMatrices, projectGuide, clipGuide, gridScale, gridTicks, gridSegment } from "../src/Projection.js"
 import { serializeSnapshot, parseSnapshot } from "../src/BuildFormat.js"
 
 test("lookAlong basis getters match the basis and position in each matrix", () => {
@@ -334,20 +334,40 @@ test("4D clipping is optional, leaves the final transform intact and keeps cross
 
 test("unit grid follows voxel corners and never subdivides them", () => {
 	for (const center of [-10000000, -1, 0, 4, 10000000])
-		assert.deepEqual(gridTicks(center, 1), [center - 0.5, center + 0.5])
+		assert.deepEqual(gridTicks(center, 1), [center - 1.5, center - 0.5, center + 0.5, center + 1.5])
 	for (const distance4 of [0.001, 0.933, 1.026, 2]) {
 		const camera = cameraMatrices({ ...state, distance4 }, 1920, 1080)
 		assert.equal(gridScale(camera, 1080).step, 1)
 	}
 })
 
-test("coarse grids stay on voxel boundaries with at most three ticks per dimension", () => {
+test("coarse grids stay on voxel boundaries with bounded neighboring rows", () => {
 	for (const center of [-29.12, -2, 0, 1.75, 10, 10000000]) {
 		for (const step of [1, 2, 5, 10, 100, 5e8]) {
 			const ticks = gridTicks(center, step)
-			assert.ok(ticks.length >= 2 && ticks.length <= 3)
+			assert.ok(ticks.length >= 4 && ticks.length <= 5)
 			assert.ok(ticks[0] <= center && ticks[ticks.length - 1] >= center)
 			assert.ok(ticks.every((x, i) => Number.isInteger(x + 0.5) && x === ticks[0] + i * step))
+		}
+	}
+})
+
+test("grid lines cross voxel edges and reach both cube faces after rotation", () => {
+	for (const currentProjection5 of [0, 1]) for (const xy4 of [0, 0.34, 1.7]) {
+		const camera = cameraMatrices({ ...state, currentProjection5, xy4, wz4: 0.61 }, 900, 700, false)
+		for (let axis = 0; axis < 4; axis++) {
+			/** @type {Vector4} */
+			const p = [0.5, -0.5, 0.5, -0.5]
+			const ends = gridSegment(camera, p, axis)
+			assert.ok(ends)
+			for (const end of ends) close(Math.max(...end.slice(0, 3).map(Math.abs)), 1)
+			const [a, b] = ends
+			const delta = M3.sub([b[0], b[1], b[2]], [a[0], a[1], a[2]])
+			for (const x of [-0.5, 0.5]) {
+				p[axis] = x
+				const q = M4.add(M4.mul_4x4_4x1(camera.screen4, M4.sub(p, camera.eye)), camera.origin4)
+				close(M3.mag(M3.cross(delta, [q[0]/q[3] - a[0], q[1]/q[3] - a[1], q[2]/q[3] - a[2]])), 0)
+			}
 		}
 	}
 })

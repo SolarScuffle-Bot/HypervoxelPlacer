@@ -147,9 +147,39 @@ export function gridScale(camera, pixels) {
  * @param {number} center @param {number} step */
 export function gridTicks(center, step) {
 	const phase = -0.5
-	const first = Math.ceil((center - phase) / step - 1.25)
-	const last = Math.floor((center - phase) / step + 1.25)
+	const first = Math.ceil((center - phase) / step - 2)
+	const last = Math.floor((center - phase) / step + 2)
 	const ticks = []
 	for (let i = first; i <= last; i++) ticks.push(phase + i * step)
 	return ticks
+}
+
+/** Intersect a projected 4D lattice line with the intermediate cube.
+ * @param {Camera} camera @param {Vector4} point @param {number} axis */
+export function gridSegment(camera, point, axis) {
+	const q = M4.add(M4.mul_4x4_4x1(camera.screen4, M4.sub(point, camera.eye)), camera.origin4)
+	const d = camera.screen4.slice(4 * axis, 4 * axis + 4)
+	// q + t*d describes the line in homogeneous coordinates. Eliminate t
+	// to get its direction after division, even if q itself lies at w=0.
+	const direction = [0, 1, 2].map(i => d[i] * q[3] - q[i] * d[3])
+	const magnitude = direction.map(Math.abs)
+	const pivot = magnitude.indexOf(Math.max(...magnitude))
+	if (!direction[pivot]) return null
+	// Anchor the line where its strongest component crosses zero.
+	const origin = direction.map((_, i) => (q[i] * d[pivot] - d[i] * q[pivot]) / direction[pivot])
+	let low = -Infinity, high = Infinity
+	for (let i = 0; i < 3; i++) {
+		if (direction[i] === 0) {
+			if (Math.abs(origin[i]) > 1) return null
+			continue
+		}
+		const a = (-1 - origin[i]) / direction[i]
+		const b = (1 - origin[i]) / direction[i]
+		low = Math.max(low, Math.min(a, b))
+		high = Math.min(high, Math.max(a, b))
+		if (low >= high) return null
+	}
+	/** @param {number} t @returns {Vector4} */
+	const endpoint = t => [origin[0] + t * direction[0], origin[1] + t * direction[1], origin[2] + t * direction[2], 1]
+	return [endpoint(low), endpoint(high)]
 }

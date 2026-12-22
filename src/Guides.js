@@ -1,6 +1,6 @@
 import * as Canvas from "./Canvas.js"
 import * as M4 from "./Math/Mat4D.js"
-import { projectGuide, clipGuide, gridScale, gridTicks } from "./Projection.js"
+import { projectGuide, clipGuide, gridScale, gridTicks, gridSegment } from "./Projection.js"
 
 const colors = ["#F00", "#0F0", "#00F", "#FF0"]
 const cursor = ["#F99", "#9F9", "#99F", "#FF9"]
@@ -119,8 +119,6 @@ export function drawGuides(camera, target, ui) {
 export function drawGrid(camera) {
 	// Keep the wireframe visible over solid voxels, like the clipping border.
 	const c = Canvas.hud
-	// The grid always ends at the projection cube, even when voxel clipping is off.
-	const bounded = camera.clip4D ? camera : { ...camera, clip4D: true }
 	const { step } = gridScale(camera, Canvas.min)
 	const focus = camera.focus
 	const ticks = focus.map(x => gridTicks(x, step))
@@ -128,26 +126,31 @@ export function drawGrid(camera) {
 	c.lineWidth = 0.65
 	for (let axis = 0; axis < 4; axis++) {
 		const [u, v, w] = [0, 1, 2, 3].filter(i => i !== axis)
-		c.beginPath()
+		const inner = new Path2D(), outer = new Path2D()
 		for (const i of ticks[u]) for (const j of ticks[v]) for (const k of ticks[w]) {
+			// Limit the number of parallel rows, never the length of a line.
+			const distance = Math.hypot(i - focus[u], j - focus[v], k - focus[w]) / step
+			if (distance > 2) continue
+			const path = distance > 1.25 ? outer : inner
 			/** @type {Vector4} */
-			const p = [0, 0, 0, 0]
+			const p = [...focus]
 			p[u] = i
 			p[v] = j
 			p[w] = k
-			p[axis] = ticks[axis][0]
-			const start = projectGuide(bounded, p)
-			p[axis] = ticks[axis][ticks[axis].length - 1]
-			const segment = clipGuide(start, projectGuide(bounded, p))
+			const ends = gridSegment(camera, p, axis)
+			if (!ends) continue
+			const segment = clipGuide(M4.mul_4x4_4x1(camera.project3, ends[0]), M4.mul_4x4_4x1(camera.project3, ends[1]))
 			if (!segment) continue
 			const [a, b] = segment.map(screen)
 			if (!a || !b) continue
-			c.moveTo(a[0], a[1])
-			c.lineTo(b[0], b[1])
+			path.moveTo(a[0], a[1])
+			path.lineTo(b[0], b[1])
 		}
-		c.globalAlpha = 0.24
 		c.strokeStyle = cursor[axis]
-		c.stroke()
+		c.globalAlpha = 0.24
+		c.stroke(inner)
+		c.globalAlpha = 0.115
+		c.stroke(outer)
 	}
 	c.restore()
 }
