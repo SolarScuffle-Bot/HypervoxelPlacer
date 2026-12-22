@@ -1,7 +1,7 @@
 import { GraphicsFailure } from "./Failure.js"
 import { cameraBytes } from "../Projection.js"
 import { canvas } from "../Canvas.js"
-import { faces, intersectsScreen, intersectsDepth, createPacking, voxelBytes } from "./Geometry.js"
+import { faces, intersectsScreen, intersectsDepth, sceneCache, voxelBytes } from "./Geometry.js"
 
 /** @typedef {import("../BuildFormat.js").Voxel} Voxel */
 /** @typedef {Pick<typeof import("../GameState.js"), "revision" | "getSceneChange">} Scene */
@@ -151,19 +151,12 @@ async function setup(device, module) {
 
 	/** @type {ReturnType<typeof batch>[]} */
 	const batches = []
-	/** @type {Voxel[] | Scene | undefined} */
+	const read = sceneCache()
+	/** @type {ReturnType<typeof read> | undefined} */
 	let previous
-	let revision = -1
-	const packing = createPacking()
-	let transparent = false
-	let bounds = { min: [0, 0, 0, 0], max: [0, 0, 0, 0] }
 	let cleared = false
-	/** @param {Voxel[] | Scene} source */
-	function upload(source) {
-		const change = Array.isArray(source) ? source : source.getSceneChange(previous === source ? revision : -1)
-		const packed = Array.isArray(change) ? packing.reset(change) : packing.edit(change)
-		transparent = packed.transparent
-		bounds = { min: packed.min, max: packed.max }
+	/** @param {ReturnType<typeof read>} packed */
+	function upload(packed) {
 		let i = 0
 		for (let offset = 0; offset < packed.count; offset += limit, i++) {
 			const count = Math.min(limit, packed.count - offset)
@@ -176,8 +169,7 @@ async function setup(device, module) {
 			batches[i].upload(packed.data, offset, count, first)
 		}
 		for (const b of batches.splice(i)) b.destroy()
-		previous = source
-		revision = Array.isArray(source) ? -1 : source.revision
+		previous = packed
 	}
 
 	/** @param {GPUTextureFormat} format */
@@ -202,7 +194,8 @@ async function setup(device, module) {
 	let accumulation
 	/** @param {Camera} camera @param {Voxel[] | Scene} voxels */
 	return function render(camera, voxels) {
-		if (previous !== voxels || (!Array.isArray(voxels) && revision !== voxels.revision)) upload(voxels)
+		const bounds = read(voxels)
+		if (previous !== bounds) upload(bounds)
 		if (depth?.width !== canvas.width || depth?.height !== canvas.height) {
 			depth?.destroy()
 			accumulation?.destroy()
@@ -228,7 +221,7 @@ async function setup(device, module) {
 		solid.setPipeline(opaque)
 		if (visible) for (const b of batches) b.draw(solid, false)
 		solid.end()
-		if (visible && transparent) {
+		if (visible && bounds.transparent) {
 			accumulation ??= layers()
 			const pass = encoder.beginRenderPass({
 				colorAttachments: [

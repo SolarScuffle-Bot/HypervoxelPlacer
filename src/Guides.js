@@ -45,33 +45,49 @@ export function drawGuides(camera, target, ui) {
 	/** @param {number[]} point */
 	const project = point => projectGuide(camera, /** @type {Vector4} */ (point))
 	/** @param {number[]} from @param {number[]} to @param {string} color */
-	function line(from, to, color) {
+	function line(from, to, color, shaft = false) {
 		const segment = clipGuide(from, to)
 		if (!segment) return
 		const [a, b] = segment.map(screen)
 		if (!a || !b) return
-		c.lineWidth = 1
 		c.strokeStyle = color
 		c.beginPath()
 		c.moveTo(a[0], a[1])
 		c.lineTo(b[0], b[1])
+		if (shaft) {
+			// Clear the underlying guide at crossings so antialiased colors
+			// don't mix. Only this transparent guide layer is affected.
+			c.globalCompositeOperation = "destination-out"
+			c.lineWidth = 2.5
+			c.stroke()
+			c.globalCompositeOperation = "source-over"
+		}
+		c.lineWidth = shaft ? 1.5 : 1
 		c.stroke()
 	}
 	/** @param {number[]} origin @param {number} length @param {(point:number[])=>number[]} transform */
 	function axes(origin, length, transform) {
 		const start = transform(origin)
-		for (let axis = 0; axis < origin.length; axis++) {
+		const tips = origin.map((_, axis) => {
 			const tip = origin.slice()
 			tip[axis] += length
-			const tipClip = transform(tip)
-			line(start, tipClip, colors[axis])
+			return tip
+		})
+		const ends = tips.map(transform)
+		for (const [axis, tip] of tips.entries()) {
+			const tipClip = ends[axis]
 			for (let j = 0; j < origin.length; j++) {
 				if (j === axis) continue
 				const tick = tip.slice()
 				tick[j] += 0.1
 				line(tipClip, transform(tick), origin.length === 3 ? colors[axis] : colors[j])
 			}
-			if (origin.length === 4 && ui.renderCoordinateLabels && clipGuide(tipClip, tipClip)) {
+		}
+		// Draw the longer shafts over the short ticks, then draw labels last.
+		ends.forEach((end, axis) => line(start, end, colors[axis], true))
+		if (origin.length === 4 && ui.renderCoordinateLabels) {
+			for (const [axis, tipClip] of ends.entries()) {
+				if (!clipGuide(tipClip, tipClip)) continue
 				const end = screen(tipClip)
 				if (!end) continue
 				c.font = "24px arial"

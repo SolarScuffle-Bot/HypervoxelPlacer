@@ -9,12 +9,14 @@ import { cameraMatrices } from "./src/Projection.js"
 import { drawClipCube, drawGuides } from "./src/Guides.js"
 import { createRenderer } from "./src/Rendering/Render.js"
 
-/** @type {Awaited<ReturnType<typeof createRenderer>> | undefined} */
+/** @typedef {ReturnType<typeof import("./src/Rendering/Software.js").createSoftwareRenderer>} SoftwareDraw */
+/** @typedef {SoftwareDraw & {device?:GPUDevice}} Renderer */
+/** @type {Renderer | undefined} */
 export let renderer
 let generation = 0
 
-/** @param {boolean} retry */
-async function start(retry, portable = false) {
+/** @param {"gpu" | "retry" | "canvas"} mode */
+async function start(mode, portable = false) {
 	const token = ++generation
 	/** @param {unknown} error */
 	function fail(error) {
@@ -22,19 +24,29 @@ async function start(retry, portable = false) {
 		generation++
 		Input.setEnabled(false)
 		GameState.cancelLoad()
-		renderer?.device.destroy()
+		renderer?.device?.destroy()
 		renderer = undefined
-		if (retry) {
-			// Some drivers advertise clip distances but reject the shader.
-			return start(false, error instanceof GraphicsFailure && error.kind === "shader")
+		if (mode !== "canvas") {
+			const kind = error instanceof GraphicsFailure ? error.kind : "unknown"
+			if (mode === "gpu" && !["unsupported", "insecure", "download"].includes(kind))
+				return start("retry", kind === "shader")
+			console.warn("Switching to Canvas 2D", error)
+			Canvas.replaceSurface()
+			return start("canvas")
 		}
 		console.error(error)
 		Ui.showGraphicsError(graphicsMessage(error))
 	}
 	try {
-		const draw = await createRenderer(fail, portable)
+		/** @type {Renderer} */
+		let draw
+		if (mode === "canvas") {
+			const software = await import("./src/Rendering/Software.js")
+				.catch(error => { throw new GraphicsFailure("download", error) })
+			draw = software.createSoftwareRenderer()
+		} else draw = await createRenderer(fail, portable)
 		if (token !== generation) {
-			draw.device.destroy()
+			draw.device?.destroy()
 			return
 		}
 		renderer = draw
@@ -75,4 +87,5 @@ async function start(retry, portable = false) {
 	}
 }
 
-export const ready = start(true)
+const software = new URLSearchParams(location.search).get("renderer") === "canvas"
+export const ready = start(software || !navigator.gpu || !window.isSecureContext ? "canvas" : "gpu")

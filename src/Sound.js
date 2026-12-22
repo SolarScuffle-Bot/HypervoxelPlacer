@@ -11,7 +11,8 @@ export class Sound {
 		if (!this.audio.paused) {
 			this.audio.currentTime = this.replayTime
 		} else {
-			this.audio.play()
+			// Playback can be blocked by autoplay policy or an unavailable codec.
+			void this.audio.play().catch(() => {})
 		}
 	}
 

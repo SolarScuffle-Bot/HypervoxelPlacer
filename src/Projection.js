@@ -96,7 +96,7 @@ export function cameraMatrices(state, width, height, clip4D = true) {
 	} else screen[19] = 1
 	const focus = state.use_hopf_coordinates ? M4.ZERO : state.focus4
 	const focusScale = state.currentProjection5 ? 1 : k * (distance - near)
-	return { focus, focusScale, project3, clip4D, screen4, origin4, clip, eye, forward, near, far, offset, uniforms, count, transforms, anchor, range }
+	return { view4, handedness, parallel: !!state.currentProjection5, focus, focusScale, project3, clip4D, screen4, origin4, clip, eye, forward, near, far, offset, uniforms, count, transforms, anchor, range }
 }
 
 /** @param {Camera} camera @param {Vector4} position */

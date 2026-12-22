@@ -1,6 +1,12 @@
 # Hypervoxel Placer
 
-Run `npm run dev` with Node 24, then open [the editor](http://127.0.0.1:5173/) in a WebGPU-capable browser. No runtime packages are required. The server binds to loopback. Opening the HTML from disk does not load the modules or shader.
+Run `npm run dev` with Node 24, then open [the editor](http://127.0.0.1:5173/) in a current browser. No runtime packages are required. The server binds to loopback. Opening the HTML from disk does not load the modules or shader.
+
+## Browser compatibility
+
+[Open the editor](https://solarscuffle-bot.github.io/HypervoxelPlacer/) in a current version of Chrome, Edge, Firefox, Safari or Opera. The editor uses WebGPU when available. If the browser lacks WebGPU, cannot prepare the shaders or repeatedly loses its graphics device, the editor switches to Canvas 2D automatically. The Canvas renderer uses the CPU and can be slower with large builds or high resolutions.
+
+If your browser starts normally but shows missing faces or unexpected colors, try the [Canvas version](https://solarscuffle-bot.github.io/HypervoxelPlacer/?renderer=canvas). This bypasses the WebGPU driver for that page. Save your build before switching links. Both versions use the same controls and JSON files. Editing requires a keyboard and pointing device.
 
 ## Controls
 
@@ -36,7 +42,7 @@ Save before reloading or closing the page. A successful load replaces the build.
 
 - `npm test` runs the Node regression tests.
 - `npm ci` then `npm run check` runs strict JavaScript type checking using the locked development tools. It covers the active app, local server and Node tests. The standalone historical Math.js and Render_OLD.js experiments are excluded. Browser fixture scripts and WGSL run in the browser.
-- [Browser tests](http://127.0.0.1:5173/test/browser.html) run in a separate tab. They intercept download and selection inside the fixture, check pixels, and deliberately destroy the fixture's GPU device once to verify recovery.
+- [Browser tests](http://127.0.0.1:5173/test/browser.html) run in a separate tab. Use [the Canvas tests](http://127.0.0.1:5173/test/browser.html?renderer=canvas) to exercise the fallback explicitly. Both check rotating faces, axis colors, clipping, transparency, editing and file operations. The WebGPU tests also destroy the graphics device once to verify recovery.
 - [Benchmark](http://127.0.0.1:5173/test/benchmark.html) measures 2,048 voxels. Use [the larger run](http://127.0.0.1:5173/test/benchmark.html?size=10000) for 10,000.
 
 For single edits, run the [edit benchmark](http://127.0.0.1:5173/test/edits.html?size=10000) and see [the CPU and GPU profiles](PROFILING.md). The older benchmark replaces the whole scene.

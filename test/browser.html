@@ -14,7 +14,8 @@
 	import {ready, renderer} from "./index.js"
 	import {TESSERACT_QUAD_INDICES as quads, TESSERACT_VERTICES4 as corners} from "./src/Vertices.js"
 	import {cameraMatrices,projectGuide} from "./src/Projection.js"
-	import {canvas} from "./src/Canvas.js"
+	import {drawGuides} from "./src/Guides.js"
+	import {canvas,guideContext} from "./src/Canvas.js"
 	import * as Ui from "./src/Ui.js"
 	import * as game from "./src/GameState.js"
 
@@ -115,13 +116,13 @@
 		const ctx = scratch.getContext("2d",{willReadFrequently:true})
 		async function pixels(grid,state=base,clip=Ui.clip4D) {
 			const draw = renderer
-			draw.device.pushErrorScope("validation")
+			draw.device?.pushErrorScope("validation")
 			draw(cameraMatrices(state,canvas.clientWidth,canvas.clientHeight,clip),grid)
 			ctx.clearRect(0,0,canvas.width,canvas.height)
 			ctx.drawImage(canvas,0,0)
 			const image = ctx.getImageData(0,0,canvas.width,canvas.height)
-			await draw.device.queue.onSubmittedWorkDone()
-			const error = await draw.device.popErrorScope()
+			await draw.device?.queue.onSubmittedWorkDone()
+			const error = await draw.device?.popErrorScope()
 			check(!error && draw === renderer, error?.message || "Device lost")
 			return image.data
 		}
@@ -130,6 +131,43 @@
 		const visible = data => data.some((x,i)=>i%4===3 && x)
 		const solid = await pixels([red])
 		check(visible(solid), "No opaque pixels")
+		// A perspective projection of an unclipped convex tesseract must fill
+		// every chord between its corners. Stay clear of rasterized boundaries.
+		const axisHits = [0,0,0,0]
+		const palette = [[255,0,0],[0,255,0],[0,0,255],[255,255,0]]
+		for (let frame=0; frame<12; frame++) {
+			const state = {...base, distance4:2.5, xy4:frame*0.51, wz4:frame*0.37, yz3:frame*0.29, xy3:frame*0.41}
+			const view = cameraMatrices(state,canvas.width,canvas.height)
+			const image = await pixels([red],state)
+			function screen(p) {
+				const [x,y,,w] = projectGuide(view,p)
+				return [(1+x/w)*canvas.width/2,(1-y/w)*canvas.height/2]
+			}
+			const points = Array.from({length:16},(_,i)=>screen([0,1,2,3].map(j=>((i>>j)&1)-0.5)))
+			for (const [x,y] of points) for (const [u,v] of points) {
+				const col = Math.floor(0.45*(x+u)+0.05*canvas.width)
+				const row = Math.floor(0.45*(y+v)+0.05*canvas.height)
+				const k = 4*(row*canvas.width+col)
+				check(image[k+3]===255 && image[k+1]===0,"Missing face in camera frame "+frame)
+			}
+
+			// Sample real guide pixels away from the cursor, origin and tick marks.
+			drawGuides(view,[100,100,100,100],{renderOriginAxes:true,render4DCursor:true})
+			const guides = guideContext.getImageData(0,0,canvas.width,canvas.height).data
+			for (let axis=0; axis<4; axis++) {
+				const [x,y] = screen([0,1,2,3].map(i=>Number(i===axis)))
+				for (let t=0.3; t<0.85; t+=0.05) {
+					const col = Math.floor(x*t+canvas.width*(1-t)/2)
+					const row = Math.floor(y*t+canvas.height*(1-t)/2)
+					const k = 4*(row*canvas.width+col)
+					if (guides[k+3]>90 && palette[axis].every((c,i)=>Math.abs(guides[k+i]-c)<10)) {
+						axisHits[axis]++
+						break
+					}
+				}
+			}
+		}
+		check(axisHits.every(n=>n>=9),"Inconsistent axis colors across 12 views: "+axisHits)
 		for (const distance4 of [1.026, 0.933]) {
 			const zoomed = await pixels([red], {...base,distance4})
 			const center = Math.floor(canvas.height/2)*canvas.width + Math.floor(canvas.width/2)
@@ -277,13 +315,17 @@
 		await game.loadStateFile(file(JSON.stringify({ ...JSON.parse(empty), hypervoxels: grid })))
 		check(game.getHypervoxels().length === 10000,"Unexpected build size")
 		check(visible(await pixels(grid)), "No pixels in 10,000 voxel scene")
-		const previous = renderer
-		previous.device.destroy()
-		for (let i=0;i<120 && (!renderer || renderer === previous);i++)
-			await new Promise(resolve=>requestAnimationFrame(resolve))
-		check(renderer && renderer!==previous, "Device recovery failed")
-		check(visible(await pixels(game)), "Recovery lost scene")
-		result.textContent = "PASS - "+(renderer.device.features.has("clip-distances")?"native":"portable")+" clipping, pixels, sliders, loads, recovery, 10,000 voxels"
+		if (renderer.device) {
+			const previous = renderer
+			previous.device.destroy()
+			for (let i=0;i<120 && (!renderer || renderer === previous);i++)
+				await new Promise(resolve=>requestAnimationFrame(resolve))
+			check(renderer && renderer!==previous, "Device recovery failed")
+			check(visible(await pixels(game)), "Recovery lost scene")
+			check(renderer.device, "WebGPU recovery unexpectedly switched to Canvas")
+		}
+		const mode = !renderer.device ? "Canvas 2D" : renderer.device.features.has("clip-distances") ? "native WebGPU" : "portable WebGPU"
+		result.textContent = "PASS - " + mode + " clipping, pixels, sliders, loads, 10,000 voxels"
 	}
 	document.querySelector("button").onclick = async event => {
 		event.target.disabled = true

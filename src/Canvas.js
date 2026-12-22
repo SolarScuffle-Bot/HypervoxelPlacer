@@ -1,4 +1,4 @@
-export const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById("Canvas"))
+export let canvas = /** @type {HTMLCanvasElement} */ (document.getElementById("Canvas"))
 const overlay = /** @type {HTMLCanvasElement} */ (document.getElementById("Hud"))
 const guides = /** @type {HTMLCanvasElement} */ (document.getElementById("Guides"))
 const guide = guides.getContext("2d")
@@ -40,3 +40,11 @@ export function resize() {
 
 resize()
 window.addEventListener("resize", resize)
+
+// Canvas context types are permanent. Input handlers use the live module binding.
+export function replaceSurface() {
+	const next = /** @type {HTMLCanvasElement} */ (canvas.cloneNode(false))
+	canvas.replaceWith(next)
+	canvas = next
+	resize()
+}

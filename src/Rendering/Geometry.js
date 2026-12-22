@@ -222,3 +222,25 @@ export function intersectsScreen(camera, { min, max }) {
 	}
 	return true
 }
+
+/** @typedef {Voxel[] | Pick<typeof import("../GameState.js"), "revision" | "getSceneChange">} Source */
+
+// Both renderers consume the same incremental scene records and neighbor masks.
+export function sceneCache() {
+	const packing = createPacking()
+	/** @type {Source | undefined} */
+	let previous
+	let revision = -1
+	/** @type {ReturnType<typeof packing.reset>} */
+	let packed
+	/** @param {Source} source */
+	return function read(source) {
+		if (previous !== source || (!Array.isArray(source) && revision !== source.revision)) {
+			const change = Array.isArray(source) ? source : source.getSceneChange(previous === source ? revision : -1)
+			packed = Array.isArray(change) ? packing.reset(change) : packing.edit(change)
+			previous = source
+			revision = Array.isArray(source) ? -1 : source.revision
+		}
+		return packed
+	}
+}

@@ -1,6 +1,6 @@
 const messages = {
 	insecure: ["A secure connection is needed", "Your browser only allows these graphics on a secure page. Open the HTTPS version of this site."],
-	unsupported: ["Graphics unavailable", "This browser or device doesn’t provide WebGPU, the graphics feature this editor needs. Try an updated browser or another device."],
+	unsupported: ["Graphics unavailable", "The browser couldn’t provide the graphics features needed to draw the scene. Try an updated browser or another device."],
 	device: ["Graphics couldn’t start", "The browser couldn’t connect to your device’s graphics system. Close other apps and reload the page."],
 	download: ["Graphics didn’t load", "The editor couldn’t download the files it needs to draw. Check your connection and reload the page."],
 	shader: ["Graphics couldn’t start", "Your browser couldn’t prepare the instructions for drawing the scene. Try updating your browser or opening the editor on another device."],
