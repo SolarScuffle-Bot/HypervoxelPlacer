@@ -173,10 +173,10 @@ async function setup(device, module) {
 	}
 
 	/** @param {GPUTextureFormat} format */
-	function texture(format) {
+	function texture(format, extraUsage = GPUTextureUsage.TEXTURE_BINDING) {
 		return device.createTexture({
 			format, size: [canvas.width, canvas.height],
-			usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING
+			usage: GPUTextureUsage.RENDER_ATTACHMENT | extraUsage
 		})
 	}
 	function layers() {
@@ -196,32 +196,47 @@ async function setup(device, module) {
 	return function render(camera, voxels) {
 		const bounds = read(voxels)
 		if (previous !== bounds) upload(bounds)
-		if (depth?.width !== canvas.width || depth?.height !== canvas.height) {
-			depth?.destroy()
-			accumulation?.destroy()
-			accumulation = undefined
-			depth = texture("depth24plus")
-		}
 		const visible = batches.length > 0 && intersectsDepth(camera, bounds) && intersectsScreen(camera, bounds)
 		if (!visible && cleared) return
 		cleared = !visible
 		const encoder = device.createCommandEncoder()
-		if (visible) {
-			const compute = encoder.beginComputePass()
-			compute.setPipeline(collect)
-			for (const b of batches) b.cull(compute, camera)
-			compute.end()
-		}
 		const view = context.getCurrentTexture().createView()
+		/** @type {GPURenderPassColorAttachment} */
+		const color = { view, loadOp: "clear", storeOp: "store", clearValue: [0, 0, 0, 0] }
+		if (!visible) {
+			encoder.beginRenderPass({ colorAttachments: [color] }).end()
+			device.queue.submit([encoder.finish()])
+			return
+		}
+
+		// Only the glass pass reads depth after the solid pass. On tile GPUs
+		// opaque-only scenes can keep depth entirely in on-chip memory.
+		const transient = bounds.transparent ? 0 : (GPUTextureUsage.TRANSIENT_ATTACHMENT ?? 0)
+		const resized = depth?.width !== canvas.width || depth?.height !== canvas.height
+		if (resized || depth.usage !== (GPUTextureUsage.RENDER_ATTACHMENT | transient)) {
+			depth?.destroy()
+			depth = texture("depth24plus", transient)
+		}
+		if (resized) {
+			accumulation?.destroy()
+			accumulation = undefined
+		}
+		const compute = encoder.beginComputePass()
+		compute.setPipeline(collect)
+		for (const b of batches) b.cull(compute, camera)
+		compute.end()
 		const depthView = depth.createView()
 		const solid = encoder.beginRenderPass({
-			colorAttachments: [{ view, loadOp: "clear", storeOp: "store", clearValue: [0, 0, 0, 0] }],
-			depthStencilAttachment: { view: depthView, depthClearValue: 1, depthLoadOp: "clear", depthStoreOp: "store" },
+			colorAttachments: [color],
+			depthStencilAttachment: {
+				view: depthView, depthClearValue: 1, depthLoadOp: "clear",
+				depthStoreOp: bounds.transparent ? "store" : "discard",
+			},
 		})
 		solid.setPipeline(opaque)
-		if (visible) for (const b of batches) b.draw(solid, false)
+		for (const b of batches) b.draw(solid, false)
 		solid.end()
-		if (visible && bounds.transparent) {
+		if (bounds.transparent) {
 			accumulation ??= layers()
 			const pass = encoder.beginRenderPass({
 				colorAttachments: [

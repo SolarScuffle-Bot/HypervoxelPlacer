@@ -3266,6 +3266,7 @@ interface HTMLCanvasElement {
 	readonly TEXTURE_BINDING: GPUFlagsConstant;
 	readonly STORAGE_BINDING: GPUFlagsConstant;
 	readonly RENDER_ATTACHMENT: GPUFlagsConstant;
+	readonly TRANSIENT_ATTACHMENT?: GPUFlagsConstant;
   };
 
   /** @deprecated Use {@link GPUTexelCopyBufferLayout} */

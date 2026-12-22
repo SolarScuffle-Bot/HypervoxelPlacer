@@ -131,6 +131,12 @@
 		const visible = data => data.some((x,i)=>i%4===3 && x)
 		const solid = await pixels([red])
 		check(visible(solid), "No opaque pixels")
+		// Changing opacity can switch between transient and persistent depth.
+		const mixed = await pixels([red,blue])
+		check(mixed.some((v,i)=>i%4===3 && v>0 && v<255),"Missing translucent layer")
+		check(mixed.some((v,i)=>i%4===3 && v===255),"Missing opaque layer")
+		const opaqueAgain = await pixels([red])
+		check(solid.every((v,i)=>v===opaqueAgain[i]),"Opaque image changed after glass pass")
 		// A perspective projection of an unclipped convex tesseract must fill
 		// every chord between its corners. Stay clear of rasterized boundaries.
 		const axisHits = [0,0,0,0]

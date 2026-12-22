@@ -8,6 +8,8 @@ Run `npm run dev` with Node 24, then open [the editor](http://127.0.0.1:5173/) i
 
 If your browser starts normally but shows missing faces or unexpected colors, try the [Canvas version](https://solarscuffle-bot.github.io/HypervoxelPlacer/?renderer=canvas). This bypasses the WebGPU driver for that page. Save your build before switching links. Both versions use the same controls and JSON files. Editing requires a keyboard and pointing device.
 
+See the [WebGPU review](WEBGPU.md) for rendering choices, compatibility limits and measurements.
+
 ## Controls
 
 | Input | Action |
