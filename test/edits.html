@@ -1,0 +1,60 @@
+<!doctype html>
+<meta charset="utf-8">
+<base href="../">
+<title>WebGPU frame benchmark</title>
+<style>body{background:#111122;color:white}canvas{position:absolute;top:0;left:0;width:640px;height:360px}pre{margin-top:370px}</style>
+<canvas id="Guides"></canvas><canvas id="Canvas"></canvas><canvas id="Hud"></canvas>
+<pre>Starting…</pre>
+<script type="module">
+import * as game from "./src/GameState.js"
+import {createRenderer} from "./src/Rendering/Render.js"
+import {cameraMatrices} from "./src/Projection.js"
+import {canvas} from "./src/Canvas.js"
+const out = document.querySelector("pre")
+const error = e => out.textContent += "\nERROR " + e.message
+async function run(){
+	canvas.width = 800
+	canvas.height = 450
+	const draw = await createRenderer(error)
+	const values = new URLSearchParams(location.search)
+	const size = Number(values.get("size") || 2048)
+	const samples = 60
+	const camera = {xy3:Math.PI/3,yz3:Math.PI/3,distance3:3,xy4:0,yz4:0,zx4:0,wx4:0,wy4:0,wz4:0,focus4:[0,0,0,0],distance4:2}
+	out.textContent = [canvas.width,canvas.height,size,samples].join(" / ") + "  width, height, voxels, samples"
+	for (const mode of ["edit","scattered"]) {
+		const grid = Array.from({length:size},(_,i)=>({
+			position:[i%8-4, (i>>3)%8-4, (i>>6)%8-4, (i>>9)-2],
+			color:[0.2,0.6,0.8,i%2 ? 1 : 0.45]
+		}))
+		await game.loadStateFile(new File([JSON.stringify({...game.getSnapshotState(),hypervoxels:grid})],"grid.json"))
+		const cpu=[], wall=[]
+		let bytes=0, writes=0
+		const queue=draw.device.queue
+		const write=queue.writeBuffer.bind(queue)
+		queue.writeBuffer=(buffer,offset,data,start,length)=>{
+			if(length !== undefined){bytes+=length; writes++}
+			return write(buffer,offset,data,start,length)
+		}
+		let first=0
+		for(let i=-5;i<samples;i++){
+			camera.xy4=i*0.01
+			const start=performance.now()
+			const point=grid[mode==="edit"?size-1:Math.floor((i+5)/2)*137%size]
+			game.toggleHypervoxel(point.position,point.color)
+			const data = game.getSceneChange ? game : game.getHypervoxels()
+			draw(cameraMatrices(camera,canvas.width,canvas.height),data)
+			const submitted=performance.now()
+			await draw.device.queue.onSubmittedWorkDone()
+			const ms=performance.now()-start
+			if(i===-5) first=ms
+			if(i===-1){bytes=0;writes=0}
+			if(i>=0){cpu.push(submitted-start);wall.push(ms)}
+		}
+		const stat=(a,p)=>a.sort((x,y)=>x-y)[Math.ceil(a.length*p)-1].toFixed(2)
+		out.textContent += "\n"+mode+" first "+first.toFixed(2)+" CPU p50 "+stat(cpu,.5)+" completed p50 "+stat(wall,.5)+" p95 "+stat(wall,.95)+" ms bytes/edit "+Math.round(bytes/samples)+" writes "+writes
+		queue.writeBuffer=write
+	}
+	out.textContent += "\nDone"
+}
+run().catch(error)
+</script>

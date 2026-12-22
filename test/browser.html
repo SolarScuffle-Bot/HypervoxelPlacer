@@ -1,0 +1,280 @@
+<!doctype html>
+<meta charset="utf-8">
+<base href="../">
+<title>Hypervoxel browser checks</title>
+<style>
+	body { background: #111122; color: white; margin: 0 }
+	canvas { position: fixed; inset: 0; width: 100%; height: 100% }
+	#Hud, #Guides { pointer-events: none }
+	div { position: relative; background: #111122; width: max-content; margin: auto }
+</style>
+<canvas id="Guides"></canvas><canvas id="Canvas"></canvas><canvas id="Hud"></canvas>
+<div><button>Run isolated checks</button> <output id="result"></output> <output id="message"></output></div>
+<script type="module">
+	import {ready, renderer} from "./index.js"
+	import {TESSERACT_QUAD_INDICES as quads, TESSERACT_VERTICES4 as corners} from "./src/Vertices.js"
+	import {cameraMatrices,projectGuide} from "./src/Projection.js"
+	import {canvas} from "./src/Canvas.js"
+	import * as Ui from "./src/Ui.js"
+	import * as game from "./src/GameState.js"
+
+	const result = document.querySelector("#result")
+	const snapshot = () => JSON.stringify(game.getSnapshotState())
+	const file = text => new File([text], "build.json", { type: "application/json" })
+	function check(condition, message) {
+		if (!condition) throw new Error(message)
+	}
+	function key(code, options = {}) {
+		for (const type of ["keydown", "keyup"])
+			document.body.dispatchEvent(new KeyboardEvent(type, { bubbles: true, code, ...options }))
+	}
+	async function run() {
+		await ready
+		check(renderer,"Renderer unavailable")
+		const empty = snapshot()
+		check(Ui.clip4D, "4D clipping must start enabled")
+		key("Digit5",{ctrlKey:true})
+		check(Ui.clip4D, "Modified 5 toggled clipping")
+		key("Digit5")
+		check(!Ui.clip4D, "5 did not disable clipping")
+		key("Digit5")
+		check(Ui.clip4D && snapshot()===empty, "Clipping changed saved state")
+		key("Space", { ctrlKey: true })
+		check(snapshot() === empty, "Modified key affected build")
+		key("KeyD")
+		document.body.dispatchEvent(new KeyboardEvent("keydown",{bubbles:true,code:"ControlRight",ctrlKey:true}))
+		check(snapshot() === empty, "Recenter delayed until release")
+		document.body.dispatchEvent(new KeyboardEvent("keyup",{bubbles:true,code:"ControlRight"}))
+		check(snapshot() === empty, "Recenter failed")
+		key("KeyD")
+		key("KeyZ")
+		key("Space")
+		const placed = snapshot()
+		check(game.hasVoxelAtCursor() && game.focus4.target[0] === 1, "Placement failed")
+		// Capture the generated download inside this test page without writing to disk.
+		const click = HTMLAnchorElement.prototype.click
+		let download
+		try {
+			HTMLAnchorElement.prototype.click = function () { download = fetch(this.href) }
+			key("Digit9")
+		} finally {
+			HTMLAnchorElement.prototype.click = click
+		}
+		const saved = file(await (await download).blob())
+		key("Space")
+		check(!game.hasVoxelAtCursor(), "Removal failed")
+		const choose = HTMLInputElement.prototype.click
+		let picker
+		try {
+			HTMLInputElement.prototype.click = function () { picker = this }
+			key("Digit0")
+			picker.dispatchEvent(new Event("cancel"))
+			check(!game.hasVoxelAtCursor(), "Cancel changed the build")
+			key("Digit0")
+			const transfer = new DataTransfer()
+			transfer.items.add(saved)
+			picker.files = transfer.files
+			picker.dispatchEvent(new Event("change"))
+			for (let n=0; n<60 && !game.hasVoxelAtCursor(); n++) await new Promise(resolve=>requestAnimationFrame(resolve))
+		} finally {
+			HTMLInputElement.prototype.click = choose
+		}
+		check(snapshot() === placed, "Save did not round-trip")
+		for (const data of ["{", '{"hypervoxels":[]}', placed.replace('"version":1', '"version":8')]) {
+			let rejected = false
+			try { await game.loadStateFile(file(data)) } catch { rejected = true }
+			check(rejected && snapshot() === placed, "Invalid load mutated state")
+		}
+		let finish
+		const slow = { text: () => new Promise(resolve => { finish = resolve }) }
+		const stale = game.loadStateFile(slow)
+		await game.loadStateFile(saved)
+		finish(empty)
+		check(await stale === false && snapshot() === placed, "Stale load replaced build")
+		const pending = game.loadStateFile(slow)
+		key("Space")
+		finish(placed)
+		const rejected = await pending.then(() => false, () => true)
+		check(rejected && !game.hasVoxelAtCursor(), "Pending load lost an edit")
+		const pendingCamera = game.loadStateFile(slow)
+		key("KeyD")
+		finish(placed)
+		check(await pendingCamera.then(()=>false,()=>true) && game.focus4.target[0] === 2,"Pending load lost cursor")
+		await game.loadStateFile(file(empty))
+		const base = JSON.parse(empty)
+		const scratch = document.createElement("canvas")
+		scratch.width = canvas.width
+		scratch.height = canvas.height
+		const ctx = scratch.getContext("2d",{willReadFrequently:true})
+		async function pixels(grid,state=base,clip=Ui.clip4D) {
+			const draw = renderer
+			draw.device.pushErrorScope("validation")
+			draw(cameraMatrices(state,canvas.clientWidth,canvas.clientHeight,clip),grid)
+			ctx.clearRect(0,0,canvas.width,canvas.height)
+			ctx.drawImage(canvas,0,0)
+			const image = ctx.getImageData(0,0,canvas.width,canvas.height)
+			await draw.device.queue.onSubmittedWorkDone()
+			const error = await draw.device.popErrorScope()
+			check(!error && draw === renderer, error?.message || "Device lost")
+			return image.data
+		}
+		const red = {position:[0,0,0,0],color:[1,0,0,1]}
+		const blue = {position:[0,1,0,0],color:[0,0,1,0.4]}
+		const visible = data => data.some((x,i)=>i%4===3 && x)
+		const solid = await pixels([red])
+		check(visible(solid), "No opaque pixels")
+		check(!visible(await pixels([])),"Stale frame")
+		check(!visible(await pixels([{...red,position:[-4,-4,-4,-4]}])),"Geometry behind eye")
+		const shifted = {...base,xy4:0.14,focus4:[10000000,0,0,0]}
+		const translated = await pixels([{...red,position:shifted.focus4}],shifted)
+		const local = await pixels([red],{...base,xy4:0.14})
+		check(local.every((x,i)=>translated[i]===x),"Large grid drift")
+		const glass = {...red,color:[1,0,0,0.5]}
+		await pixels(game)
+		game.toggleHypervoxel(blue.position,blue.color)
+		await pixels(game)
+		game.toggleHypervoxel(glass.position,glass.color)
+		const incremental = await pixels(game)
+		game.toggleHypervoxel(blue.position,blue.color)
+		const remaining = await pixels(game)
+		game.toggleHypervoxel(glass.position,glass.color)
+		check(!visible(await pixels(game)),"Removing last voxel left stale pixels")
+		const single = await pixels([glass])
+		check(single.every((v,i)=>v===remaining[i]),"Deleted neighbor changed remaining voxel")
+		const pair = await pixels([glass,blue])
+		check(pair.every((v,i)=>Math.abs(v-incremental[i])<=2),"Incremental pair differs from rebuild")
+		const reversed = await pixels([blue,glass])
+		// Independent reference for these two voxels entirely in front of the camera.
+		// Walk the original cell indices and count a world square only once.
+		const camera = cameraMatrices(base,canvas.width,canvas.height)
+		const unique = new Map()
+		const cross = ([x,y],[u,v],[a,b]) => (u-x)*(b-y)-(v-y)*(a-x)
+		let duplicates = 0
+		for (const {position,color} of [glass,blue]) {
+			for (let q=0; q<quads.length; q+=4) {
+				const world = Array.from(quads.slice(q,q+4),id=>position.map((x,i)=>x+corners[id*4+i]-0.5))
+				const axis = Math.floor(q/48)
+				const sign = world[0][axis]-position[axis]
+				if ((camera.eye[axis]-world[0][axis])*sign<=0) continue
+				const points = world.map(p=>{
+					const [x,y,,w] = projectGuide(camera,p)
+					return [(1+x/w)*canvas.width/2,(1-y/w)*canvas.height/2]
+				})
+				// Canvas Y points down, reversing the original positive pre-viewport winding.
+				if (cross(...points)>=0) continue
+				const key = world.map(p=>p.join()).sort().join("/")
+				const before = unique.get(key)
+				if (before && before.alpha !== color[3]) duplicates++
+				if (!before || before.alpha < color[3]) unique.set(key,{points,alpha:color[3]})
+			}
+		}
+		check(duplicates>0,"Fixture must cover a shared visible face")
+		let covered = 0, failures = []
+		for(let y=0;y<canvas.height;y+=7) for(let x=0;x<canvas.width;x+=7) {
+			let transmission = 1, edge = false
+			for(const {points,alpha} of unique.values()){
+				const sides = points.map((p,i)=>cross(p,points[(i+1)%4],[x+0.5,y+0.5]))
+				if (sides.some(v=>Math.abs(v)<1)) edge=true
+				if (sides.every(v=>v<0)) transmission *= 1-alpha
+			}
+			if (edge) continue
+			if (transmission<1) covered++
+			const actual = pair[(y*canvas.width+x)*4+3]
+			if(Math.abs(actual-255*(1-transmission))>=3) failures.push([x,y,actual,Math.round(255*(1-transmission))])
+		}
+		check(!failures.length,"Opacity failures "+failures.length+"/"+covered+" "+JSON.stringify(failures.slice(0,5)))
+		check(covered>10,"Insufficient transparent samples")
+		check(visible(pair) && pair.every((x,i)=>Math.abs(x-reversed[i])<4),"Transparent order mismatch")
+		for (const view of [{xy4:1.1,wy4:2.2},{use_hopf_coordinates:true},{currentProjection4:1},{currentProjection5:1},{currentProjection4:1,currentProjection5:1}]) {
+			check(visible(await pixels([red],{...base,...view})),"Empty view "+JSON.stringify(view))
+		}
+		// Independent Sutherland-Hodgman reference in homogeneous coordinates.
+		function cut(poly, distance) {
+			const out = []
+			for (let i=0;i<poly.length;i++) {
+				const a=poly[i], b=poly[(i+1)%poly.length]
+				const da=distance(a), db=distance(b)
+				if (da>=0) out.push(a)
+				if ((da<0)!==(db<0)) out.push(a.map((v,k)=>v+(b[k]-v)*da/(da-db)))
+			}
+			return out
+		}
+		const insideOff = await pixels([red],base,false)
+		check(solid.every((v,i)=>v===insideOff[i]),"In-bounds pixels changed")
+		for (const position of [[2,-2,-1,-1],[-2,1,0,0],[0,-2,1,-2]]) {
+			const voxel={...glass,position}
+			const clipped=await pixels([voxel])
+			const uncut=await pixels([voxel],base,false)
+			const polys=new Map()
+			for(let q=0;q<quads.length;q+=4){
+				const world=Array.from(quads.slice(q,q+4),id=>position.map((x,i)=>x+corners[id*4+i]-0.5))
+				const axis=Math.floor(q/48)
+				if ((camera.eye[axis]-world[0][axis])*(world[0][axis]-position[axis])<=0) continue
+				let poly=world.map(p=>projectGuide(camera,p))
+				for(let i=4;i<12;i++) poly=cut(poly,p=>p[i])
+				poly=cut(cut(poly,p=>p[2]),p=>p[3]-p[2])
+				if(poly.length<3) continue
+				const points=poly.map(([x,y,,w])=>[(1+x/w)*canvas.width/2,(1-y/w)*canvas.height/2])
+				if(cross(...points)<0) polys.set(world.map(p=>p.join()).sort().join("/"),points)
+			}
+			let hits=0,removed=0
+			for(let y=2;y<canvas.height;y+=5) for(let x=2;x<canvas.width;x+=5){
+				let layers=0,edge=false
+				for(const points of polys.values()) {
+					const sides=points.map((p,i)=>{
+						const b=points[(i+1)%points.length]
+						return cross(p,b,[x+0.5,y+0.5])/Math.max(1e-12,Math.hypot(b[0]-p[0],b[1]-p[1]))
+					})
+					if(sides.some(v=>Math.abs(v)<0.1)) edge=true
+					if(sides.every(v=>v<0)) layers++
+				}
+				if(edge) continue
+				const i=(y*canvas.width+x)*4+3
+				check(Math.abs(clipped[i]-255*(1-0.5**layers))<3,"4D clip "+position+" at "+x+","+y+" got "+clipped[i]+" layers "+layers)
+				if(layers) hits++
+				if(uncut[i]>clipped[i]+3) removed++
+			}
+			check(hits>0 && removed>0,"Need partial coverage "+position+" "+hits+"/"+removed)
+		}
+		const [h,s,l,a] = [Ui.hue_slider,Ui.saturation_slider,Ui.lightness_slider,Ui.alpha_slider]
+		const alphas = [h.alpha,s.alpha,l.alpha,a.alpha]
+		for (let i=0;i<h.steps;i++) for (let j=0;j<s.steps;j++)
+			for(let k=0;k<l.steps;k++) for(let m=0;m<a.steps;m++){
+				h.alpha=(i+0.5)/h.steps
+				s.alpha=(j+0.5)/s.steps
+				l.alpha=(k+0.5)/l.steps
+				a.alpha=(m+0.5)/a.steps
+				const color=Ui.getPlacementColor()
+				check(color.every(x=>x>=0&&x<=1),"Invalid slider color")
+				check(Math.abs(color[3]-(1-0.95*m/5))<1e-9,"Wrong opacity")
+			}
+		for (const slider of [h,s,l,a]) {
+			const mouse = (type,y) => canvas.dispatchEvent(new MouseEvent(type,{bubbles:true,button:0,
+				clientX:canvas.clientWidth/2+slider.minX,clientY:canvas.clientHeight/2+y}))
+			mouse("mousedown",slider.minY)
+			mouse("mousemove",slider.maxY)
+			mouse("mouseup",slider.maxY)
+			check(Math.abs(slider.alpha-(1-0.5/slider.steps))<1e-9,"Slider snap")
+		}
+		check(snapshot()===empty,"Dragging a slider moved the camera")
+		;[h.alpha,s.alpha,l.alpha,a.alpha]=alphas
+		const grid = Array.from({ length: 10000 }, (_, i) => ({
+			position: [i % 8 - 4, (i >> 3) % 8 - 4, (i >> 6) % 8 - 4, (i >> 9) - 2],
+			color: i % 2 ? [0, 1, 1, 0.4] : [0.4, 0.2, 0.8, 1],
+		}))
+		await game.loadStateFile(file(JSON.stringify({ ...JSON.parse(empty), hypervoxels: grid })))
+		check(game.getHypervoxels().length === 10000,"Unexpected build size")
+		check(visible(await pixels(grid)), "No pixels in 10,000 voxel scene")
+		const previous = renderer
+		previous.device.destroy()
+		for (let i=0;i<120 && (!renderer || renderer === previous);i++)
+			await new Promise(resolve=>requestAnimationFrame(resolve))
+		check(renderer && renderer!==previous, "Device recovery failed")
+		check(visible(await pixels(game)), "Recovery lost scene")
+		result.textContent = "PASS - "+(renderer.device.features.has("clip-distances")?"native":"portable")+" clipping, pixels, sliders, loads, recovery, 10,000 voxels"
+	}
+	document.querySelector("button").onclick = async event => {
+		event.target.disabled = true
+		try { await run() } catch (error) { result.textContent = "FAIL " + error.message }
+	}
+</script>

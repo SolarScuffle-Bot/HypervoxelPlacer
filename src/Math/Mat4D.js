@@ -34,7 +34,7 @@ export function getRight3(m) {
  * @returns {Vector3}
  */
 export function getForward3(m) {
-	return [m[5], m[6], m[7]]
+	return [m[8], m[9], m[10]]
 }
 
 /**
@@ -43,7 +43,7 @@ export function getForward3(m) {
  * @returns {Vector3}
  */
 export function getUp3(m) {
-	return [m[10], m[11], m[12]]
+	return [m[4], m[5], m[6]]
 }
 
 /**

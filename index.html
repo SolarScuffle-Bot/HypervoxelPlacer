@@ -1,18 +1,21 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-    <head>
-        <meta charset="UTF-8">
-        <meta http-equiv="X-UA-Compatible" content="IE=edge">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>Hypervoxel Placer</title>
-    </head>
-    <body style="padding: 0; margin: 0; overflow: hidden;">
-        <canvas id="Canvas">Unable to load canvas. Try again or use a different method.</canvas>
-    </body>
-
-    <script src="./JS/Canvas.js" type="module"></script>
-    <script src="./JS/Input.js" type="module"></script>
-
-    <!-- Scripts -->
-    <script src="./index.js" type="module" async></script>
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Hypervoxel Placer</title>
+	<style>
+		body { margin: 0; overflow: hidden; background: #111122; color: white; }
+		canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
+		#Guides, #Hud, #message { pointer-events: none; }
+		#message { position: fixed; top: 5%; width: 100%; text-align: center; font: 2.4vmin Cambria, serif; }
+	</style>
+</head>
+<body>
+	<canvas id="Guides" aria-hidden="true"></canvas>
+	<canvas id="Canvas" aria-label="Hypervoxel editor"></canvas>
+	<canvas id="Hud" aria-hidden="true"></canvas>
+	<output id="message" role="status"></output>
+	<script type="module" src="./index.js"></script>
+</body>
 </html>

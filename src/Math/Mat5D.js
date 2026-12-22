@@ -55,7 +55,7 @@ export function getRight4(m) {
  * @returns {Vector4}
  */
 export function getForward4(m) {
-	return [m[5], m[6], m[7], m[8]]
+	return [m[15], m[16], m[17], m[18]]
 }
 
 /**
@@ -64,7 +64,7 @@ export function getForward4(m) {
  * @returns {Vector4}
  */
 export function getUp4(m) {
-	return [m[10], m[11], m[12], m[13]]
+	return [m[5], m[6], m[7], m[8]]
 }
 
 /**
@@ -73,7 +73,7 @@ export function getUp4(m) {
  * @returns {Vector4}
  */
 export function getAna4(m) {
-	return [m[15], m[16], m[17], m[18]]
+	return [m[10], m[11], m[12], m[13]]
 }
 
 /**
@@ -389,8 +389,8 @@ export function inverse(m) {
 		(-m_1 * m_14 * m_18 * m_5 + m_1 * m_13 * m_19 * m_5 + m_14 * m_16 * m_3 * m_5 - m_11 * m_19 * m_3 * m_5 - m_13 * m_16 * m_4 * m_5 + m_11 * m_18 * m_4 * m_5 + m_0 * m_14 * m_18 * m_6 - m_0 * m_13 * m_19 * m_6 - m_14 * m_15 * m_3 * m_6 + m_10 * m_19 * m_3 * m_6 + m_13 * m_15 * m_4 * m_6 - m_10 * m_18 * m_4 * m_6 + m_1 * m_14 * m_15 * m_8 - m_0 * m_14 * m_16 * m_8 - m_1 * m_10 * m_19 * m_8 + m_0 * m_11 * m_19 * m_8 - m_11 * m_15 * m_4 * m_8 + m_10 * m_16 * m_4 * m_8 - m_1 * m_13 * m_15 * m_9 + m_0 * m_13 * m_16 * m_9 + m_1 * m_10 * m_18 * m_9 - m_0 * m_11 * m_18 * m_9 + m_11 * m_15 * m_3 * m_9 - m_10 * m_16 * m_3 * m_9) * denominator,
 
 		(-m_14 * m_17 * m_21 * m_5 + m_12 * m_19 * m_21 * m_5 + m_14 * m_16 * m_22 * m_5 - m_11 * m_19 * m_22 * m_5 - m_12 * m_16 * m_24 * m_5 + m_11 * m_17 * m_24 * m_5 + m_14 * m_17 * m_20 * m_6 - m_12 * m_19 * m_20 * m_6 - m_14 * m_15 * m_22 * m_6 + m_10 * m_19 * m_22 * m_6 + m_12 * m_15 * m_24 * m_6 - m_10 * m_17 * m_24 * m_6 - m_14 * m_16 * m_20 * m_7 + m_11 * m_19 * m_20 * m_7 + m_14 * m_15 * m_21 * m_7 - m_10 * m_19 * m_21 * m_7 - m_11 * m_15 * m_24 * m_7 + m_10 * m_16 * m_24 * m_7 + m_12 * m_16 * m_20 * m_9 - m_11 * m_17 * m_20 * m_9 - m_12 * m_15 * m_21 * m_9 + m_10 * m_17 * m_21 * m_9 + m_11 * m_15 * m_22 * m_9 - m_10 * m_16 * m_22 * m_9) * denominator,
-		(-m_19 * m_2 * m_21 * m_5 + m_1 * m_19 * m_22 * m_5 - m_1 * m_17 * m_24 * m_5 + m_16 * m_2 * m_24 * m_5 + m_17 * m_21 * m_4 * m_5 - m_16 * m_22 * m_4 * m_5 + m_19 * m_2 * m_20 * m_6 - m_0 * m_19 * m_22 * m_6 + m_0 * m_17 * m_24 * m_6 - m_15 * m_2 * m_24 * m_6 - m_17 * m_20 * m_4 * m_6 + m_15 * m_22 * m_4 * m_6 - m_1 * m_19 * m_20 * m_7 + m_0 * m_19 * m_21 * m_7 + m_1 * m_15 * m_24 * m_7 - m_0 * m_16 * m_24 * m_7 + m_16 * m_20 * m_4 * m_7 - m_15 * m_21 * m_4 * m_7 + m_1 * m_17 * m_20 * m_9 - m_16 * m_2 * m_20 * m_9 - m_0 * m_17 * m_21 * m_9 + m_15 * m_2 * m_21 * m_9 - m_1 * m_15 * m_22 * m_9 + m_0 * m_16 * m_22 * m_9) * denominator,
 		(-m_1 * m_14 * m_17 * m_20 + m_1 * m_12 * m_19 * m_20 + m_14 * m_16 * m_2 * m_20 - m_11 * m_19 * m_2 * m_20 + m_0 * m_14 * m_17 * m_21 - m_0 * m_12 * m_19 * m_21 - m_14 * m_15 * m_2 * m_21 + m_10 * m_19 * m_2 * m_21 + m_1 * m_14 * m_15 * m_22 - m_0 * m_14 * m_16 * m_22 - m_1 * m_10 * m_19 * m_22 + m_0 * m_11 * m_19 * m_22 - m_1 * m_12 * m_15 * m_24 + m_0 * m_12 * m_16 * m_24 + m_1 * m_10 * m_17 * m_24 - m_0 * m_11 * m_17 * m_24 + m_11 * m_15 * m_2 * m_24 - m_10 * m_16 * m_2 * m_24 - m_12 * m_16 * m_20 * m_4 + m_11 * m_17 * m_20 * m_4 + m_12 * m_15 * m_21 * m_4 - m_10 * m_17 * m_21 * m_4 - m_11 * m_15 * m_22 * m_4 + m_10 * m_16 * m_22 * m_4) * denominator,
+		(-m_19 * m_2 * m_21 * m_5 + m_1 * m_19 * m_22 * m_5 - m_1 * m_17 * m_24 * m_5 + m_16 * m_2 * m_24 * m_5 + m_17 * m_21 * m_4 * m_5 - m_16 * m_22 * m_4 * m_5 + m_19 * m_2 * m_20 * m_6 - m_0 * m_19 * m_22 * m_6 + m_0 * m_17 * m_24 * m_6 - m_15 * m_2 * m_24 * m_6 - m_17 * m_20 * m_4 * m_6 + m_15 * m_22 * m_4 * m_6 - m_1 * m_19 * m_20 * m_7 + m_0 * m_19 * m_21 * m_7 + m_1 * m_15 * m_24 * m_7 - m_0 * m_16 * m_24 * m_7 + m_16 * m_20 * m_4 * m_7 - m_15 * m_21 * m_4 * m_7 + m_1 * m_17 * m_20 * m_9 - m_16 * m_2 * m_20 * m_9 - m_0 * m_17 * m_21 * m_9 + m_15 * m_2 * m_21 * m_9 - m_1 * m_15 * m_22 * m_9 + m_0 * m_16 * m_22 * m_9) * denominator,
 		(m_14 * m_2 * m_21 * m_5 - m_1 * m_14 * m_22 * m_5 + m_1 * m_12 * m_24 * m_5 - m_11 * m_2 * m_24 * m_5 - m_12 * m_21 * m_4 * m_5 + m_11 * m_22 * m_4 * m_5 - m_14 * m_2 * m_20 * m_6 + m_0 * m_14 * m_22 * m_6 - m_0 * m_12 * m_24 * m_6 + m_10 * m_2 * m_24 * m_6 + m_12 * m_20 * m_4 * m_6 - m_10 * m_22 * m_4 * m_6 + m_1 * m_14 * m_20 * m_7 - m_0 * m_14 * m_21 * m_7 - m_1 * m_10 * m_24 * m_7 + m_0 * m_11 * m_24 * m_7 - m_11 * m_20 * m_4 * m_7 + m_10 * m_21 * m_4 * m_7 - m_1 * m_12 * m_20 * m_9 + m_11 * m_2 * m_20 * m_9 + m_0 * m_12 * m_21 * m_9 - m_10 * m_2 * m_21 * m_9 + m_1 * m_10 * m_22 * m_9 - m_0 * m_11 * m_22 * m_9) * denominator,
 		(m_1 * m_14 * m_17 * m_5 - m_1 * m_12 * m_19 * m_5 - m_14 * m_16 * m_2 * m_5 + m_11 * m_19 * m_2 * m_5 + m_12 * m_16 * m_4 * m_5 - m_11 * m_17 * m_4 * m_5 - m_0 * m_14 * m_17 * m_6 + m_0 * m_12 * m_19 * m_6 + m_14 * m_15 * m_2 * m_6 - m_10 * m_19 * m_2 * m_6 - m_12 * m_15 * m_4 * m_6 + m_10 * m_17 * m_4 * m_6 - m_1 * m_14 * m_15 * m_7 + m_0 * m_14 * m_16 * m_7 + m_1 * m_10 * m_19 * m_7 - m_0 * m_11 * m_19 * m_7 + m_11 * m_15 * m_4 * m_7 - m_10 * m_16 * m_4 * m_7 + m_1 * m_12 * m_15 * m_9 - m_0 * m_12 * m_16 * m_9 - m_1 * m_10 * m_17 * m_9 + m_0 * m_11 * m_17 * m_9 - m_11 * m_15 * m_2 * m_9 + m_10 * m_16 * m_2 * m_9) * denominator,
 
@@ -540,138 +540,3 @@ export function trim_5xn_4xn(m) {
 	}
 	return mat
 }
-
-
-////////////
-
-// Convert a 25-element array to a 5x5 for easy viewing
-function toMatrix5x5(m) {
-	const rows = [];
-	for (let i = 0; i < 5; i++) {
-		rows.push(m.slice(i * 5, i * 5 + 5));
-	}
-	return rows;
-}
-
-// Extract row vector from 5x5 (row-major)
-function getRow(mat, rowIndex) {
-	const i = rowIndex * 5;
-	return mat.slice(i, i + 5);
-}
-
-// Check approximate equality
-function almostEqual(a, b, eps = 1e-5) {
-	return Math.abs(a - b) < eps;
-}
-
-/**
- * Checks the first 4 rows are (in 4D part) orthonormal:
- * - dot(rowI, rowJ) ~ 0 if i != j
- * - dot(rowI, rowI) ~ 1
- * Then checks row 5 is position + 1 in the w-slot.
- */
-function checkOrthonormalAndPosition(matrix, position) {
-	// We'll interpret the row as [x, y, z, w, (homogeneous part)]
-	// The first 4 rows are e1, e2, e3, e0
-	// The 5th row should be [pos.x, pos.y, pos.z, pos.w, 1]
-
-	for (let i = 0; i < 4; i++) {
-		// Dot with itself
-		const rowI = getRow(matrix, i).slice(0, 4); // ignore the 5th component
-		const magI = M4.dot(rowI, rowI);
-		if (!almostEqual(magI, 1.0)) {
-			return false;
-		}
-		for (let j = i + 1; j < 4; j++) {
-			const rowJ = getRow(matrix, j).slice(0, 4);
-			const dotIJ = M4.dot(rowI, rowJ);
-			if (!almostEqual(dotIJ, 0.0)) {
-				return false;
-			}
-		}
-	}
-
-	// Check the 5th row is [p.x, p.y, p.z, p.w, 1]
-	const row4 = getRow(matrix, 4); // row index 4 => 5th row
-	for (let i = 0; i < 4; i++) {
-		if (!almostEqual(row4[i], position[i], 1e-5)) {
-			return false;
-		}
-	}
-	if (!almostEqual(row4[4], 1.0)) {
-		return false;
-	}
-
-	return true;
-}
-
-
-/****************************************************
- * TEST RUNNER
- ****************************************************/
-function runTests() {
-	console.log("Running inline tests on lookAlong...");
-
-	// Test 1: direction along X, trivial position
-	(function () {
-		/** @type {Vector4} */
-		const pos = [0, 0, 0, 0];
-		/** @type {Vector4} */
-		const dir = [1, 0, 0, 0]; // normalized
-		const result = lookAlong(pos, dir);
-		const mat = toMatrix5x5(result);
-		console.log("Test 1: dir = X-axis, pos = 0, up=Z, ana=W by default");
-		console.log(mat);
-		console.log("Check Orthonormal =>", checkOrthonormalAndPosition(result, pos));
-	})();
-
-	// Test 2: direction diagonal, random position
-	(function () {
-		/** @type {Vector4} */
-		const pos = [1, 2, 3, 4];
-		/** @type {Vector4} */
-		const dir = M4.norm([1, 1, 1, 1]);
-		// Normalize it
-
-		const result = lookAlong(pos, dir);
-		const mat = toMatrix5x5(result);
-		console.log("Test 2: dir = diagonal norm([1,1,1,1]), pos = [1,2,3,4]");
-		console.log(mat);
-		console.log("Check Orthonormal =>", checkOrthonormalAndPosition(result, pos));
-	})();
-
-	// Test 3: direction near W, custom 'ana' and 'up'
-	(function () {
-		/** @type {Vector4} */
-		const pos = [5, 5, 5, 5];
-		// direction ~ W
-		/** @type {Vector4} */
-		const dir = M4.norm([0.01, 0.01, 0.0, 1.0]);
-
-		const customAna = M4.norm([0, 0, 1, 1]); // arbitrary
-		/** @type {Vector4} */
-		const customUp = [1, 0, 0, 0]; // arbitrary
-
-		const result = lookAlong(pos, dir, customAna, customUp);
-		const mat = toMatrix5x5(result);
-		console.log("Test 3: dir ~ W axis, pos=[5,5,5,5], ana=[0,0,1,1], up=[1,0,0,0]");
-		console.log(mat);
-		console.log("Check Orthonormal =>", checkOrthonormalAndPosition(result, pos));
-	})();
-
-	// Test 4: random directions a few times
-	(function () {
-		for (let t = 0; t < 3; t++) {
-			/** @type {Vector4} */
-			const pos = [Math.random(), Math.random(), Math.random(), Math.random()];
-			const dir = M4.norm([Math.random(), Math.random(), Math.random(), Math.random()]);
-
-			const result = lookAlong(pos, dir);
-			const isOrtho = checkOrthonormalAndPosition(result, pos);
-			console.log(`Test 4.${t + 1}: random dir = ${JSON.stringify(dir)}, pos=${JSON.stringify(pos)}, ortho=${isOrtho}`);
-		}
-	})();
-}
-
-// Execute test runner
-runTests();

@@ -112,7 +112,7 @@ function get_key_connect(map) {
 			throw new Error(`Passed 0 keys in a key_connect function!`)
 		}
 
-		if (keys.length[0] === "any") {
+		if (keys.includes("any")) {
 			const keyCallbacks = get_key_callbacks(map, "any")
 			keyCallbacks.add(callback)
 			return () => {
@@ -221,8 +221,21 @@ function call_all(e, map, key) {
 			callback(e)
 }
 
+let enabled = false
+export function isEnabled() { return enabled }
+export let revision = 0
+/** @param {boolean} active */
+export function setEnabled(active) {
+	enabled = active
+	if (!active) releaseAll()
+}
 document.addEventListener("keydown", e => {
+	if (!enabled) return
+	revision++
+	if (e.defaultPrevented || e.altKey || e.metaKey || (e.ctrlKey && !e.code.startsWith("Control"))) return
+	if (e.target !== document.body && e.target !== Canvas.canvas) return
 	const key = e.code
+	if (key === "ArrowUp" || key === "ArrowDown") e.preventDefault()
 
 	call_all(e, keydown_callbacks, key)
 	call_all(e, keydown_callbacks, "any")
@@ -240,8 +253,10 @@ document.addEventListener("keydown", e => {
 	}
 })
 
-document.addEventListener("keyup", e => {
+/** @param {KeyboardEvent} e */
+function releaseKey(e) {
 	const key = e.code
+	if (!keys_down.has(key)) return
 
 	if (keys_holding.has(key)) {
 		keys_holding.delete(e.code)
@@ -254,30 +269,54 @@ document.addEventListener("keyup", e => {
 
 	call_all(e, keyup_callbacks, key)
 	call_all(e, keyup_callbacks, "any")
-})
+}
+
+document.addEventListener("keyup", releaseKey)
+
+window.addEventListener("blur", releaseAll)
+function releaseAll() {
+	for (const key of keys_down) releaseKey(new KeyboardEvent("keyup", { code: key }))
+	for (const callbacks of mouseup_callbacks)
+		for (const callback of callbacks)
+			callback(new MouseEvent("mouseup"))
+	revision++
+}
 
 document.addEventListener("wheel", e => {
+	if (!enabled) return
+	revision++
+	if (e.target !== Canvas.canvas || e.ctrlKey) return
+	updatePointer(e)
 	for (const callback of wheel_callbacks)
 		callback(e)
 })
 
-document.addEventListener("mousemove", e => {
-	const newX = e.offsetX - Canvas.cw * 0.5
-	const newY = e.offsetY - Canvas.ch * 0.5
+/** @param {MouseEvent} e */
+function updatePointer(e) {
+	const rect = Canvas.canvas.getBoundingClientRect()
+	const newX = e.clientX - rect.left - rect.width * 0.5
+	const newY = e.clientY - rect.top - rect.height * 0.5
 
 	lastMouse[0] = mouse[0]
 	lastMouse[1] = mouse[1]
 
 	mouse[0] = newX
 	mouse[1] = newY
-
+}
+document.addEventListener("mousemove", e => {
+	if (!enabled) return
+	if (mousemove_callbacks.size) revision++
+	updatePointer(e)
 	for (const callback of mousemove_callbacks) {
 		callback(e)
 	}
 })
 
 document.addEventListener("mousedown", e => {
-	const button = e.button !== undefined ? e.button : 5
+	if (!enabled) return
+	revision++
+	updatePointer(e)
+	const button = Number.isInteger(e.button) && e.button >= 0 && e.button < mousedown_callbacks.length ? e.button : 5
 	const button_mousedown_callbacks = mousedown_callbacks[button]
 	for (const callback of button_mousedown_callbacks) {
 		callback(e)
@@ -285,7 +324,9 @@ document.addEventListener("mousedown", e => {
 })
 
 document.addEventListener("mouseup", e => {
-	const button = e.button !== undefined ? e.button : 5
+	if (!enabled) return
+	revision++
+	const button = Number.isInteger(e.button) && e.button >= 0 && e.button < mouseup_callbacks.length ? e.button : 5
 	const button_mouseup_callbacks = mouseup_callbacks[button]
 	for (const callback of button_mouseup_callbacks) {
 		callback(e)

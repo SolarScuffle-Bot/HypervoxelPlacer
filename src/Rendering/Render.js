@@ -1,439 +1,237 @@
-import * as M5 from "../Math/Mat5D.js"
-import * as M4 from "../Math/Mat4D.js"
-import * as Canvas from "../Canvas.js"
+import { cameraBytes } from "../Projection.js"
+import { canvas } from "../Canvas.js"
+import { faces, intersectsScreen, intersectsDepth, createPacking, voxelBytes } from "./Geometry.js"
 
-const C = Canvas.c
-const Device = Canvas.device
-const GPU = Canvas.gpu
+/** @typedef {import("../BuildFormat.js").Voxel} Voxel */
+/** @typedef {Pick<typeof import("../GameState.js"), "revision" | "getSceneChange">} Scene */
+/** @typedef {import("../Projection.js").Camera} Camera */
 
-/**
- * @param {number} x
- */
-function nextPowerOfTwo(x) {
-	return Math.pow(2, Math.ceil(Math.log2(x)))
-}
-
-const VECTOR4_SIZE = 16 // 4 * 4 bytes
-const VECTOR3_SIZE = 12
-
-// --- Load Shader Modules ---
-
-const cullShaderModule = Device.createShaderModule({
-	code: await (await fetch('CullAndCollect.wgsl')).text(),
-})
-
-const bitonicShaderModule = Device.createShaderModule({
-	code: await (await fetch('BitonicSort.wgsl')).text(),
-})
-
-const optimizeShaderModule = Device.createShaderModule({
-	code: await (await fetch('OptimizeIndices.wgsl')).text(),
-});
-
-const organizeShaderModule = Device.createShaderModule({
-	code: await (await fetch('Organize.wgsl')).text(),
-});
-
-// --- Create Compute Pipelines ---
-
-const cullPipeline = Device.createComputePipeline({
-	layout: 'auto',
-	compute: { module: cullShaderModule, entryPoint: 'cull_cells_out_view' },
-})
-
-const bitonicPipeline = Device.createComputePipeline({
-	layout: 'auto',
-	compute: { module: bitonicShaderModule, entryPoint: 'main' },
-})
-
-const optimizePipeline = Device.createComputePipeline({
-	layout: 'auto',
-	compute: { module: optimizeShaderModule, entryPoint: 'main' },
-});
-
-const organizePipeline = Device.createComputePipeline({
-	layout: 'auto',
-	compute: { module: organizeShaderModule, entryPoint: 'main' },
-});
-
-// --- Create Buffers for Rendering ---
-
-// Assume we have tesseractCount tesseracts.
-const TESSERACT_COUNT = 10000
-
-// Buffer with tesseract positions (input to culling).
-const opaquePositionsBuffer = Device.createBuffer({
-	size: TESSERACT_COUNT * VECTOR4_SIZE,
-	usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
-})
-
-const opaqueColorsBuffer = Device.createBuffer({
-	size: TESSERACT_COUNT * VECTOR4_SIZE,
-	usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
-})
-
-const opaqueVertexBuffer = Device.createBuffer({
-	size: 4 * 144 * 2 * TESSERACT_COUNT, // u8 * indexCount * (index + instance) * tesseractCount
-	usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
-})
-
-const transparentPositionsBuffer = Device.createBuffer({
-	size: TESSERACT_COUNT * VECTOR4_SIZE,
-	usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
-})
-
-const transparentColorsBuffer = Device.createBuffer({
-	size: TESSERACT_COUNT * VECTOR4_SIZE,
-	usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
-})
-
-const transparentVertexBuffer = Device.createBuffer({
-	size: 4 * 144 * 2 * TESSERACT_COUNT, // u8 * indexCount * (index + instance) * tesseractCount
-	usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
-})
-
-// PROJECTION5
-const projection4Buffer = Device.createBuffer({
-	size: 4 * 3,
-	usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-})
-{
-	const FOV = Math.PI / 2
-	const FAR = 20, NEAR = 1
-	Device.queue.writeBuffer(projection4Buffer, 0, new Float32Array([FOV, FAR, NEAR]))
-}
-
-// PROJECTION4
-const projection3Buffer = Device.createBuffer({
-	size: 4 * 3,
-	usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-})
-{
-	const FOV = Math.PI / 2
-	const FAR = 20, NEAR = 0.1
-	Device.queue.writeBuffer(projection3Buffer, 0, new Float32Array([FOV, FAR, NEAR]))
-}
-
-// (Other uniform buffers for camera matrices, projection, and tesseract_count)
-// For brevity, we assume these are created and filled.
-const camera4Buffer = Device.createBuffer({
-	size: VECTOR4_SIZE * 5,
-	usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-})
-
-const camera3Buffer = Device.createBuffer({
-	size: VECTOR3_SIZE * 4,
-	usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-})
-
-const drawIndirectBuffer = Device.createBuffer({
-	size: 4 * 5,
-	usage: GPUBufferUsage.INDIRECT | GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-})
-
-const opaquePipeline = Device.createRenderPipeline({
-	layout: 'auto',
-	vertex: {
-		module: Device.createShaderModule({ code: await (await fetch('RenderVertex.wgsl')).text() }),
-		entryPoint: 'vertex_main',
-		buffers: [
-			{
-				arrayStride: 8, // one vec4<f32>
-				stepMode: 'vertex',
-				attributes: [
-					{ shaderLocation: 0, offset: 0, format: 'uint32x2' },
-				],
-			},
-		],
-	},
-	fragment: {
-		module: Device.createShaderModule({ code: await (await fetch('RenderFragment.wgsl')).text() }),
-		entryPoint: 'fragment_main',
-		targets: [{
-			format: GPU.getPreferredCanvasFormat(), // or your swap chain format
-		}],
-	},
-	primitive: {
-		topology: 'triangle-list',
-	},
-});
-
-const transparentPipeline = Device.createRenderPipeline({
-	layout: 'auto',
-	depthStencil: {
-		format: "depth24plus",
-		depthWriteEnabled: false, // <--- important for transparency
-		depthCompare: "less",
-	},
-	vertex: {
-		module: Device.createShaderModule({ code: await (await fetch('RenderVertex.wgsl')).text() }),
-		entryPoint: 'vertex_main',
-		buffers: [
-			{
-				arrayStride: 8,
-				stepMode: 'vertex',
-				attributes: [
-					{ shaderLocation: 0, offset: 0, format: 'uint32x2' },
-				],
-			},
-		],
-	},
-	fragment: {
-		module: Device.createShaderModule({ code: await (await fetch('RenderFragment.wgsl')).text() }),
-		entryPoint: 'fragment_main',
-		targets: [{
-			format: GPU.getPreferredCanvasFormat(), // or your swap chain format
-			blend: {
-				color: {
-					srcFactor: "src-alpha",
-					dstFactor: "one-minus-src-alpha",
-					operation: "add",
-				},
-				alpha: {
-					srcFactor: "one",
-					dstFactor: "one-minus-src-alpha",
-					operation: "add",
-				},
-			},
-		}],
-	},
-	primitive: {
-		topology: 'triangle-list',
-	},
-});
-
-// --- Create Buffers For Culling ---
-
-// Buffer for positions computed in the culling pass.
-const positionsInfrontCam4Buffer = Device.createBuffer({
-	size: TESSERACT_COUNT * VECTOR4_SIZE,
-	usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST,
-})
-
-const positionsInfrontCam3Buffer = Device.createBuffer({
-	size: TESSERACT_COUNT * VECTOR4_SIZE,
-	usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST,
-})
-
-// Buffer for indices we reserve space for an atomic counter (first 4 bytes)
-// plus tesseractCount u32 indices.
-const indicesBufferSize = (1 + TESSERACT_COUNT) * 4
-const indicesInViewBuffer = Device.createBuffer({
-	size: indicesBufferSize,
-	usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST,
-})
-// Initialize the atomic counter to 0 (you can do this via a buffer write).
-Device.queue.writeBuffer(indicesInViewBuffer, 0, new Uint32Array([0]))
-
-const tesseractCountBuffer = Device.createBuffer({
-	size: 4,
-	usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-})
-Device.queue.writeBuffer(tesseractCountBuffer, 0, new Uint32Array([TESSERACT_COUNT]))
-
-const cullBindGroup = Device.createBindGroup({
-	layout: cullPipeline.getBindGroupLayout(0),
-	entries: [
-		{ binding: 0, resource: { buffer: camera4Buffer } },
-		{ binding: 1, resource: { buffer: camera3Buffer } },
-		{ binding: 2, resource: { buffer: projection4Buffer } },
-		{ binding: 3, resource: { buffer: projection3Buffer } },
-		{ binding: 4, resource: { buffer: tesseractCountBuffer } },
-		{ binding: 5, resource: { buffer: transparentPositionsBuffer } },
-		{ binding: 6, resource: { buffer: positionsInfrontCam4Buffer } },
-		{ binding: 7, resource: { buffer: positionsInfrontCam3Buffer } },
-		{ binding: 8, resource: { buffer: indicesInViewBuffer } },
-	],
-})
-
-// --- Create Buffers For Bitonic Sorting ---
-
-// We will sort the indices. For simplicity, we copy the indices (ignoring the atomic counter)
-// into a separate buffer. In practice you may do this copy via a compute shader.
-const sortedIndicesBuffer = Device.createBuffer({
-	size: TESSERACT_COUNT * 4,
-	usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST,
-})
-
-// Uniform buffer for bitonic sort parameters.
-const bitonicUniformBuffer = Device.createBuffer({
-	size: 12, // 3 u32 values
-	usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-})
-
-const bitonicBindGroup = Device.createBindGroup({
-	layout: bitonicPipeline.getBindGroupLayout(0),
-	entries: [
-		{ binding: 0, resource: { buffer: bitonicUniformBuffer } },
-		{ binding: 1, resource: { buffer: sortedIndicesBuffer } },
-		{ binding: 2, resource: { buffer: positionsInfrontCam3Buffer } },
-		{ binding: 3, resource: { buffer: indicesInViewBuffer } },
-	],
-})
-
-// --- Create Buffers For Optimize Indices ---
-
-const culledIndicesBuffer = Device.createBuffer({
-	size: 4 * 145 * TESSERACT_COUNT,
-	usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST,
-})
-
-// Create a new bind group for the optimization pass that re-uses the recycled buffers.
-// Note: The binding numbers must match those in the shader.
-const optimizeBindGroup = Device.createBindGroup({
-	layout: optimizePipeline.getBindGroupLayout(0),
-	entries: [
-		{ binding: 0, resource: { buffer: transparentPositionsBuffer } },
-		{ binding: 1, resource: { buffer: camera4Buffer } },
-		{ binding: 2, resource: { buffer: indicesInViewBuffer } },
-		{ binding: 3, resource: { buffer: culledIndicesBuffer } },
-	],
-});
-
-// --- Create Buffers For Organize ---
-
-const organizeBindGroup = Device.createBindGroup({
-	layout: organizePipeline.getBindGroupLayout(0),
-	entries: [
-		{ binding: 0, resource: { buffer: culledIndicesBuffer } },
-		{ binding: 1, resource: { buffer: transparentVertexBuffer } },
-		{ binding: 2, resource: { buffer: drawIndirectBuffer } },
-	],
-});
-
-/**
- * @param {Matrix5} camera5
- * @param {Matrix4} camera4
- * @param {{position: Vector4, color: RGBA}[]} tesseracts
- */
-async function runPipeline(camera5, camera4, tesseracts) {
-	// --- Populate Buffers ---
-
-	// CAMERA5
-	{
-		const position = M5.getPosition4(camera5)
-		const right = M5.getRight4(camera5)
-		const up = M5.getUp4(camera5)
-		const forward = M5.getForward4(camera5)
-		const ana = M5.getAna4(camera5)
-		Device.queue.writeBuffer(camera4Buffer, 0, new Float32Array([...position, ...right, ...up, ...forward, ...ana]))
-	}
-
-	// CAMERA4
-	{
-		const position = M4.getPosition3(camera4)
-		const right = M4.getRight3(camera4)
-		const up = M4.getUp3(camera4)
-		const forward = M4.getForward3(camera4)
-		Device.queue.writeBuffer(camera4Buffer, 0, new Float32Array([...position, ...right, ...up, ...forward]))
-	}
-
-	// TESSERACTS
-	{
-		/** @type {number[]} */
-		const opaquePositions = []
-
-		/** @type {number[]} */
-		const opaqueColors = []
-
-		/** @type {number[]} */
-		const transparentPositions = []
-
-		/** @type {number[]} */
-		const transparentColors = []
-
-		for (const tesseract of tesseracts) {
-			const [r, g, b, a] = tesseract.color
-			const [x, y, z, w] = tesseract.position
-			const positions = a === 1 ? opaquePositions : transparentPositions
-			const colors = a === 1 ? opaqueColors : transparentColors
-			positions.push(x, y, z, w)
-			colors.push(r, g, b, a)
+/** @param {(error:Error) => void} onFailure */
+export async function createRenderer(onFailure) {
+	const adapter = await navigator.gpu?.requestAdapter()
+	if (!adapter) throw new Error("WebGPU unavailable. Use localhost or HTTPS with a WebGPU browser.")
+	const native = adapter.features.has("clip-distances")
+	const device = await adapter.requestDevice({ requiredFeatures: native ? ["clip-distances"] : [] })
+	try {
+		/** @param {string} name */
+		async function shader(name) {
+			const response = await fetch(new URL(name, import.meta.url))
+			if (!response.ok) throw new Error("Could not load " + name)
+			return response.text()
 		}
-
-		Device.queue.writeBuffer(opaquePositionsBuffer, 0, new Float32Array(opaquePositions))
-		Device.queue.writeBuffer(opaqueColorsBuffer, 0, new Float32Array(opaqueColors))
-		Device.queue.writeBuffer(transparentPositionsBuffer, 0, new Float32Array(transparentPositions))
-		Device.queue.writeBuffer(transparentColorsBuffer, 0, new Float32Array(transparentColors))
+		const [prefix, common] = await Promise.all([native ? shader("./Clip.wgsl") : "", shader("./Render.wgsl")])
+		const module = device.createShaderModule({ code: prefix + common })
+		const errors = (await module.getCompilationInfo()).messages.filter(m => m.type === "error")
+		if (errors.length) throw new Error(errors.map(m => m.lineNum + " " + m.message).join("\n"))
+		const render = await setup(device, module)
+		device.lost.then(info => onFailure(new Error("GPU device lost. " + info.message)))
+		device.addEventListener("uncapturederror", event => onFailure(new Error(/** @type {GPUUncapturedErrorEvent} */(event).error.message)))
+		return Object.assign(render, { device })
+	} catch (error) {
+		device.destroy()
+		throw error
 	}
+}
 
-	// --- Record Commands ---
-
-	const commandEncoder = Device.createCommandEncoder()
-
-	// (A) Dispatch the culling pass.
-	{
-		const passEncoder = commandEncoder.beginComputePass()
-		passEncoder.setPipeline(cullPipeline)
-		passEncoder.setBindGroup(0, cullBindGroup)
-		const workgroupCount = Math.ceil(tesseracts.length / 64)
-		passEncoder.dispatchWorkgroups(workgroupCount)
-		passEncoder.end()
+/** @param {GPUDevice} device @param {GPUShaderModule} module */
+async function setup(device, module) {
+	const native = device.features.has("clip-distances")
+	const context = canvas.getContext("webgpu")
+	if (!context) throw new Error("Could not create WebGPU context.")
+	const format = navigator.gpu.getPreferredCanvasFormat()
+	context.configure({ device, format, alphaMode: "premultiplied" })
+	/** @type {GPUBlendState} */
+	const blend = {
+		color: { srcFactor: "src-alpha", dstFactor: "one-minus-src-alpha" },
+		alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha" },
 	}
-
-	{
-		// (B) Assume a copy pass that extracts the indices and clip positions from the culling pass.
-		// In a real application, you could write a small compute shader or use copyBuffer commands.
-		// For this example, we assume the sortedIndicesBuffer and positionsClipBuffer are now filled.
-		// (A proper solution would issue additional dispatches to copy indices_in_view.buffer[1..] into sortedIndicesBuffer
-		// and copy positions_infront_cam3Buffer into positionsClipBuffer.)
-
-		// For demonstration, we’ll pretend that the number of indices n is known.
-		// In practice, you might read back the atomic counter.
-		const n = tesseracts.length
-		const m = nextPowerOfTwo(n)
-
-		// (C) Dispatch the bitonic sort passes.
-		// We update the uniform for each stage (for k = 2, 4, 8, …, m)
-		for (let k = 2; k <= m; k *= 2) {
-			// Write the uniform data: [n, k, ascending]
-			const uniformData = new Uint32Array([n, k, 1])
-			Device.queue.writeBuffer(bitonicUniformBuffer, 0, uniformData.buffer)
-			const passEncoder = commandEncoder.beginComputePass()
-			passEncoder.setPipeline(bitonicPipeline)
-			passEncoder.setBindGroup(0, bitonicBindGroup)
-			const numWorkgroups = Math.ceil(m / 64)
-			passEncoder.dispatchWorkgroups(numWorkgroups)
-			passEncoder.end()
-		}
-	}
-
-	{
-		const passEncoder = commandEncoder.beginComputePass()
-		passEncoder.setPipeline(optimizePipeline)
-		passEncoder.setBindGroup(0, optimizeBindGroup)
-		const workgroupCount = Math.ceil(tesseracts.length / 64)
-		passEncoder.dispatchWorkgroups(workgroupCount)
-		passEncoder.end()
-	}
-
-	{
-		const passEncoder = commandEncoder.beginComputePass()
-		passEncoder.setPipeline(organizePipeline)
-		passEncoder.setBindGroup(0, organizeBindGroup)
-		const workgroupCount = Math.ceil(tesseracts.length / 64)
-		passEncoder.dispatchWorkgroups(workgroupCount)
-		passEncoder.end()
-	}
-
-	{
-		const passEncoder = commandEncoder.beginRenderPass({
-			colorAttachments: [{
-				view: C.getCurrentTexture().createView(),
-				clearValue: { r: 0, g: 0, b: 0, a: 1 },
-				loadOp: 'clear',
-				storeOp: 'store',
-			}],
+	/** @type {GPUBlendComponent} */
+	const add = { srcFactor: "one", dstFactor: "one" }
+	/** @type {GPUColorTargetState[]} */
+	const targets = [
+		{ format: "rgba16float", blend: { color: add, alpha: add } },
+		{ format: "r16float", blend: { color: { srcFactor: "zero", dstFactor: "one-minus-src" }, alpha: {} } },
+	]
+	/** @param {boolean} glass */
+	function geometry(glass) {
+		const solidEntry = native ? "solid_clipped" : "opaque"
+		const glassEntry = native ? "glass_clipped" : "glass"
+		return device.createRenderPipelineAsync({
+			layout: "auto",
+			vertex: {
+				module, entryPoint: native ? "clipped" : "vertex_main", buffers: [{
+					arrayStride: 4, stepMode: "instance", attributes: [{ shaderLocation: 0, offset: 0, format: "uint32" }],
+				}]
+			},
+			primitive: { topology: "triangle-strip" },
+			fragment: {
+				module, entryPoint: glass ? glassEntry : solidEntry,
+				targets: glass ? targets : [{ format }],
+			},
+			depthStencil: { format: "depth24plus", depthWriteEnabled: !glass, depthCompare: glass ? "less" : "less-equal" },
 		})
-		passEncoder.setPipeline(transparentPipeline)
-		passEncoder.setVertexBuffer(0, transparentVertexBuffer)
-		passEncoder.drawIndirect(drawIndirectBuffer, 0)
-		passEncoder.end()
+	}
+	const [collect, opaque, glass, combine] = await Promise.all([
+		device.createComputePipelineAsync({ layout: "auto", compute: { module, entryPoint: "collect" } }),
+		geometry(false), geometry(true),
+		device.createRenderPipelineAsync({
+			layout: "auto", vertex: { module, entryPoint: "screen" },
+			fragment: { module, entryPoint: "combine", targets: [{ format, blend }] },
+		}),
+	])
+	/** @param {number} size @param {number} usage */
+	function buffer(size, usage) {
+		return device.createBuffer({ size, usage: usage | GPUBufferUsage.COPY_DST })
+	}
+	const storage = GPUBufferUsage.STORAGE
+	const topology = buffer(faces.byteLength, storage)
+	device.queue.writeBuffer(topology, 0, faces)
+	const commands = new Uint32Array([4, 0, 0, 0, 4, 0, 0, 0])
+	const limit = Math.min(Math.floor(device.limits.maxComputeWorkgroupsPerDimension * 64 / 24),
+		Math.floor(device.limits.maxStorageBufferBindingSize / (24 * 8)))
+
+	/** @param {number} capacity */
+	function batch(capacity) {
+		const uniform = buffer(cameraBytes, GPUBufferUsage.UNIFORM)
+		const voxels = buffer(capacity * voxelBytes, storage)
+		const instances = buffer(capacity * 24 * 8, storage | GPUBufferUsage.VERTEX)
+		const indirect = buffer(32, storage | GPUBufferUsage.INDIRECT)
+		/** @param {GPUComputePipeline | GPURenderPipeline} pipeline */
+		function group(pipeline) {
+			const buffers = [uniform, voxels, topology]
+			if (pipeline === collect) buffers.push(instances, indirect)
+			return device.createBindGroup({
+				layout: pipeline.getBindGroupLayout(0),
+				entries: buffers.map((buffer, binding) => ({ binding, resource: { buffer } })),
+			})
+		}
+		const compute = group(collect), solid = group(opaque), translucent = group(glass)
+		let count = 0
+		return {
+			capacity,
+			destroy() { for (const b of [uniform, voxels, instances, indirect]) b.destroy() },
+			/** @param {ArrayBuffer} data @param {number} offset @param {number} length @param {number} first */
+			upload(data, offset, length, first) {
+				count = length
+				const start = Math.max(0, first - offset)
+				if (start < count) device.queue.writeBuffer(voxels, start * voxelBytes, data,
+					(offset + start) * voxelBytes, (count - start) * voxelBytes)
+			},
+			/** @param {GPUComputePassEncoder} pass @param {Camera} camera */
+			cull(pass, camera) {
+				// The count follows range4 in the WGSL camera uniform.
+				camera.count[0] = count
+				device.queue.writeBuffer(uniform, 0, camera.uniforms)
+				device.queue.writeBuffer(indirect, 0, commands)
+				pass.setBindGroup(0, compute)
+				pass.dispatchWorkgroups(Math.ceil(count * 24 / 64))
+			},
+			/** @param {GPURenderPassEncoder} pass @param {boolean} transparent */
+			draw(pass, transparent) {
+				pass.setBindGroup(0, transparent ? translucent : solid)
+				pass.setVertexBuffer(0, instances, transparent ? count * 24 * 4 : 0)
+				pass.drawIndirect(indirect, transparent ? 16 : 0)
+			},
+		}
 	}
 
-	// Submit all commands.
-	Device.queue.submit([commandEncoder.finish()])
+	/** @type {ReturnType<typeof batch>[]} */
+	const batches = []
+	/** @type {Voxel[] | Scene | undefined} */
+	let previous
+	let revision = -1
+	const packing = createPacking()
+	let transparent = false
+	let bounds = { min: [0, 0, 0, 0], max: [0, 0, 0, 0] }
+	let cleared = false
+	/** @param {Voxel[] | Scene} source */
+	function upload(source) {
+		const change = Array.isArray(source) ? source : source.getSceneChange(previous === source ? revision : -1)
+		const packed = Array.isArray(change) ? packing.reset(change) : packing.edit(change)
+		transparent = packed.transparent
+		bounds = { min: packed.min, max: packed.max }
+		let i = 0
+		for (let offset = 0; offset < packed.count; offset += limit, i++) {
+			const count = Math.min(limit, packed.count - offset)
+			let first = packed.first
+			if (!batches[i] || batches[i].capacity < count) {
+				first = 0
+				batches[i]?.destroy()
+				batches[i] = batch(Math.min(limit, 2 ** Math.ceil(Math.log2(count))))
+			}
+			batches[i].upload(packed.data, offset, count, first)
+		}
+		for (const b of batches.splice(i)) b.destroy()
+		previous = source
+		revision = Array.isArray(source) ? -1 : source.revision
+	}
 
-	// After submission, the sortedIndicesBuffer now holds the indices in sorted order (by depth).
-	// Your subsequent render pass can use this buffer to draw transparent tesseracts in a single draw call.
+	/** @param {GPUTextureFormat} format */
+	function texture(format) {
+		return device.createTexture({
+			format, size: [canvas.width, canvas.height],
+			usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING
+		})
+	}
+	function layers() {
+		const sum = texture("rgba16float"), transmission = texture("r16float")
+		const group = device.createBindGroup({
+			layout: combine.getBindGroupLayout(0), entries: [
+				{ binding: 5, resource: sum.createView() }, { binding: 6, resource: transmission.createView() },
+			]
+		})
+		return { sum, transmission, group, destroy() { sum.destroy(); transmission.destroy() } }
+	}
+	/** @type {GPUTexture} */
+	let depth
+	/** @type {ReturnType<typeof layers> | undefined} */
+	let accumulation
+	/** @param {Camera} camera @param {Voxel[] | Scene} voxels */
+	return function render(camera, voxels) {
+		if (previous !== voxels || (!Array.isArray(voxels) && revision !== voxels.revision)) upload(voxels)
+		if (depth?.width !== canvas.width || depth?.height !== canvas.height) {
+			depth?.destroy()
+			accumulation?.destroy()
+			accumulation = undefined
+			depth = texture("depth24plus")
+		}
+		const visible = batches.length > 0 && intersectsDepth(camera, bounds) && intersectsScreen(camera, bounds)
+		if (!visible && cleared) return
+		cleared = !visible
+		const encoder = device.createCommandEncoder()
+		if (visible) {
+			const compute = encoder.beginComputePass()
+			compute.setPipeline(collect)
+			for (const b of batches) b.cull(compute, camera)
+			compute.end()
+		}
+		const view = context.getCurrentTexture().createView()
+		const depthView = depth.createView()
+		const solid = encoder.beginRenderPass({
+			colorAttachments: [{ view, loadOp: "clear", storeOp: "store", clearValue: [0, 0, 0, 0] }],
+			depthStencilAttachment: { view: depthView, depthClearValue: 1, depthLoadOp: "clear", depthStoreOp: "store" },
+		})
+		solid.setPipeline(opaque)
+		if (visible) for (const b of batches) b.draw(solid, false)
+		solid.end()
+		if (visible && transparent) {
+			accumulation ??= layers()
+			const pass = encoder.beginRenderPass({
+				colorAttachments: [
+					{ view: accumulation.sum.createView(), loadOp: "clear", storeOp: "store", clearValue: [0, 0, 0, 0] },
+					{ view: accumulation.transmission.createView(), loadOp: "clear", storeOp: "store", clearValue: [1, 1, 1, 1] },
+				],
+				depthStencilAttachment: { view: depthView, depthReadOnly: true },
+			})
+			pass.setPipeline(glass)
+			for (const b of batches) b.draw(pass, true)
+			pass.end()
+			const resolve = encoder.beginRenderPass({ colorAttachments: [{ view, loadOp: "load", storeOp: "store" }] })
+			resolve.setPipeline(combine)
+			resolve.setBindGroup(0, accumulation.group)
+			resolve.draw(3)
+			resolve.end()
+		}
+		device.queue.submit([encoder.finish()])
+	}
 }

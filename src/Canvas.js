@@ -1,86 +1,42 @@
 export const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById("Canvas"))
-
-const c_or_null = canvas.getContext("webgpu")
-if (c_or_null === null) throw new Error("No context found!")
-export const c = c_or_null
-
-export const gpu = navigator.gpu
-if (!gpu) {
-    throw new Error("WebGPU not supported on this browser.")
-}
-
-const adapter = await gpu.requestAdapter()
-if (!adapter) {
-  throw new Error("No appropriate GPUAdapter found.")
-}
-
-export const device = await adapter.requestDevice()
-
-const cformat = gpu.getPreferredCanvasFormat()
-c.configure({
-  device,
-  format: cformat,
-  alphaMode: "premultiplied",
-})
-
+const overlay = /** @type {HTMLCanvasElement} */ (document.getElementById("Hud"))
+const guides = /** @type {HTMLCanvasElement} */ (document.getElementById("Guides"))
+const guide = guides.getContext("2d")
+if (!guide) throw new Error("Could not create guide canvas.")
+export const guideContext = guide
+const context = overlay.getContext("2d")
+if (!context) throw new Error("Could not create the HUD canvas.")
+export const hud = context
 export const DEFAULT_COLOR = "#111122"
 
-/** @type {number} */
-export let cw // Canvas Width
-/** @type {number} */
-export let ch // Canvas Height
-/** @type {number} */
-export let uw // Unit Width
-/** @type {number} */
-export let uh // Unit Height
-/** @type {number} */
-export let min // Minimum Width/Height
-/** @type {number} */
-export let umin // Unit Minimum
-/** @type {number} */
-export let max // Maximum Width/Height
-/** @type {number} */
-export let umax // Unit Maximum
-/** @type {number} */
-export let left // Leftmost Side
-/** @type {number} */
-export let right // Rightmost Side
-/** @type {number} */
-export let bottom // Bottommost Side
-/** @type {number} */
-export let top // Topmost Side
+export let cw = 0, ch = 0, uw = 0, uh = 0, min = 0, umin = 0
+export let revision = 0
+export let max = 0, umax = 0, left = 0, right = 0, top = 0, bottom = 0
+export const c = hud
 
-/**
- * @param {HTMLCanvasElement} canvas
- */
-function update_units(canvas) {
-    canvas.width = window.innerWidth
-    canvas.height = window.innerHeight
-    cw = canvas.width
-    ch = canvas.height
-    uw = 0.01*cw
-    uh = 0.01*ch
-
-    min = Math.min(cw, ch)
-    max = Math.max(uw, uh)
-    umin = 0.01*min
-    umax = 0.01*max
-
-    left = -0.5 * cw
-    right = 0.5 * cw
-    bottom = -0.5 * ch
-    top = 0.5 * ch
+// Keep the original centered CSS pixel coordinates at every backing resolution.
+export function resize() {
+	cw = canvas.clientWidth || 1
+	ch = canvas.clientHeight || 1
+	uw = cw / 100
+	uh = ch / 100
+	min = Math.min(cw, ch)
+	umin = min / 100
+	max = Math.max(cw, ch)
+	umax = max / 100
+	right = cw / 2
+	left = -right
+	bottom = ch / 2
+	top = -bottom
+	const scale = Math.min(1, 8192 / Math.max(cw, ch))
+	for (const layer of [canvas, overlay, guides]) {
+		layer.width = Math.max(1, Math.round(cw * scale))
+		layer.height = Math.max(1, Math.round(ch * scale))
+	}
+	hud.setTransform(overlay.width / cw, 0, 0, overlay.height / ch, overlay.width / 2, overlay.height / 2)
+	guideContext.setTransform(hud.getTransform())
+	revision++
 }
-update_units(canvas)
 
-/**
- * @param {string} color
- */
-export function update(color) {
-    update_units(canvas)
-
-    // c.fillStyle = color
-    // c.fillRect(0, 0, cw, ch)
-
-    // c.translate(cw/2, ch/2)
-}
+resize()
+window.addEventListener("resize", resize)
