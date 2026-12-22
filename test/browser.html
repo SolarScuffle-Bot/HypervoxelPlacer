@@ -336,9 +336,15 @@
 		for (const slider of [h,s,l,a]) {
 			const mouse = (type,y) => canvas.dispatchEvent(new MouseEvent(type,{bubbles:true,button:0,
 				clientX:canvas.clientWidth/2+slider.minX,clientY:canvas.clientHeight/2+y}))
+			mouse("mousemove",0)
+			check(canvas.style.cursor==="grab","Slider hover cursor")
 			mouse("mousedown",slider.minY)
+			check(canvas.style.cursor==="grabbing","Slider drag cursor")
 			mouse("mousemove",slider.maxY)
 			mouse("mouseup",slider.maxY)
+			check(canvas.style.cursor==="grab","Slider release cursor")
+			mouse("mousemove",canvas.clientHeight*0.4)
+			check(canvas.style.cursor==="move","Rotation cursor")
 			check(Math.abs(slider.alpha-(1-0.5/slider.steps))<1e-9,"Slider snap")
 		}
 		check(snapshot()===empty,"Dragging a slider moved the camera")

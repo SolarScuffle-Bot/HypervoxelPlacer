@@ -303,8 +303,9 @@ Input.connect_keydownonce(() => {
 }, "KeyZ")
 
 Input.connect_keydownonce(() => {
-    disconnect_dragging()
+	disconnect_dragging()
 	renderUi = !renderUi
+	updateCursor()
 	if (!renderUi) setMessage("")
     Sound.SOFT_CLICK_SOUND.play()
 }, "Digit1")
@@ -353,13 +354,27 @@ function disconnect_dragging() {
 	dragged = null
 }
 
+let rotating = false
+export function updateCursor() {
+	const cursor = !Input.isEnabled() ? "default"
+		: dragged ? "grabbing"
+		: !rotating && get_guitype_hovered(null) ? "grab" : "move"
+	if (Canvas.canvas.style.cursor !== cursor) Canvas.canvas.style.cursor = cursor
+}
+
+// Input updates the pointer first. Hover alone should not invalidate the scene.
+document.addEventListener("mousemove", updateCursor)
+
 Input.connect_mousedown(e => {
 	if (e.target !== Canvas.canvas) return
-    Canvas.canvas.style.cursor = "all-scroll"
 
 	disconnect_dragging()
 	const gui = get_guitype_hovered(null)
-	if (gui === null) return
+	rotating = gui === null
+	if (gui === null) {
+		updateCursor()
+		return
+	}
 
 	switch (gui.guitype) {
 		case UI_SLIDER:
@@ -371,12 +386,13 @@ Input.connect_mousedown(e => {
 	}
 
 	dragged = gui
+	updateCursor()
 }, "left")
 
 Input.connect_mouseup(() => {
-    Canvas.canvas.style.cursor = "default"
-
+	rotating = false
 	disconnect_dragging()
+	updateCursor()
 }, "left")
 
 export function renderAll() {

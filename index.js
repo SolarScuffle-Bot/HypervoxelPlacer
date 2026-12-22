@@ -51,6 +51,7 @@ async function start(mode, portable = false) {
 		}
 		renderer = draw
 		Input.setEnabled(true)
+		Ui.updateCursor()
 		Ui.setMessage("", true)
 		let previousTime = performance.now()
 		let scene = -1, input = -1, viewport = -1, hud = -1, view = -1
