@@ -1,3 +1,4 @@
+import { GraphicsFailure, graphicsMessage } from "./src/Rendering/Failure.js"
 import * as Canvas from "./src/Canvas.js"
 import * as GameState from "./src/GameState.js"
 import * as Input from "./src/Input.js"
@@ -13,7 +14,7 @@ export let renderer
 let generation = 0
 
 /** @param {boolean} retry */
-async function start(retry) {
+async function start(retry, portable = false) {
 	const token = ++generation
 	/** @param {unknown} error */
 	function fail(error) {
@@ -24,14 +25,14 @@ async function start(retry) {
 		renderer?.device.destroy()
 		renderer = undefined
 		if (retry) {
-			void start(false)
-			return
+			// Some drivers advertise clip distances but reject the shader.
+			return start(false, error instanceof GraphicsFailure && error.kind === "shader")
 		}
 		console.error(error)
-		Ui.setMessage(error instanceof Error ? error.message : String(error), true)
+		Ui.showGraphicsError(graphicsMessage(error))
 	}
 	try {
-		const draw = await createRenderer(fail)
+		const draw = await createRenderer(fail, portable)
 		if (token !== generation) {
 			draw.device.destroy()
 			return
@@ -70,7 +71,7 @@ async function start(retry) {
 		}
 		requestAnimationFrame(frame)
 	} catch (error) {
-		fail(error)
+		await fail(error)
 	}
 }
 

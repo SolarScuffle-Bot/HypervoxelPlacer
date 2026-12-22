@@ -1,3 +1,4 @@
+import { GraphicsFailure, graphicsMessage } from "../src/Rendering/Failure.js"
 import { createPacking, faces, intersectsDepth, intersectsScreen, packVoxels } from "../src/Rendering/Geometry.js"
 import * as game from "../src/GameState.js"
 import test from "node:test"
@@ -6,7 +7,7 @@ import * as M4 from "../src/Math/Mat4D.js"
 import * as M5 from "../src/Math/Mat5D.js"
 import * as Spring from "../src/Math/Spring.js"
 import * as M3 from "../src/Math/Mat3D.js"
-import { cameraMatrices, projectGuide, clipGuide } from "../src/Projection.js"
+import { cameraMatrices, projectGuide, clipGuide, gridScale } from "../src/Projection.js"
 import { serializeSnapshot, parseSnapshot } from "../src/BuildFormat.js"
 
 test("lookAlong basis getters match the basis and position in each matrix", () => {
@@ -155,6 +156,7 @@ test("24 unique squares and both winding references come from the source topolog
 		assert.equal(a ^ b, c ^ d)
 		assert.equal(a ^ d, b ^ c)
 		assert.ok((x >> 1) !== (y >> 1) && w1 <= 1 && w2 <= 1)
+		assert.notEqual(w1, w2, "adjacent cells must traverse a shared square in opposite directions")
 		geometry.add([a, b, c, d].sort().join())
 	}
 	assert.equal(geometry.size, 24)
@@ -328,4 +330,41 @@ test("4D clipping is optional, leaves the final transform intact and keeps cross
 		assert.equal(point.length, 12)
 		assert.ok(point.slice(6).every(n => n > 0))
 	}
+})
+
+test("grid spacing follows both perspective zooms in 1–2–5 steps", () => {
+	const scale = (distance4 = 2, distance3 = 3) =>
+		gridScale(cameraMatrices({ ...state, distance4, distance3 }, 800, 450), 450).step
+	assert.ok(scale(0.3) < scale() && scale() < scale(12))
+	assert.ok(scale(2, 12) > scale())
+	for (const distance of [0.001, 0.933, 1.026, 2, 5, 10, 50]) {
+		const step = scale(distance)
+		assert.ok([1, 2, 5].includes(Math.round(step / 10 ** Math.floor(Math.log10(step)))))
+	}
+})
+
+test("grid spacing repeats every decade through extreme zoom-out", () => {
+	for (let decade = 10; decade <= 1e8; decade *= 10) {
+		for (const multiple of [1, 2, 5]) {
+			const distance = multiple * decade
+			const zoom3 = cameraMatrices({ ...state, distance4: 2, distance3: distance }, 800, 300)
+			const zoom4 = cameraMatrices({ ...state, distance4: distance, distance3: 3 }, 800, 450)
+			assert.equal(gridScale(zoom3, 300).step, distance)
+			assert.equal(gridScale(zoom4, 450).step, distance)
+		}
+	}
+})
+
+test("graphics failures give distinct advice without exposing driver diagnostics", () => {
+	const raw = new Error("WGSL line 42: raw driver output")
+	const shader = new GraphicsFailure("shader", raw)
+	assert.equal(shader.cause, raw)
+	assert.doesNotMatch(graphicsMessage(shader).join(" "), /WGSL|driver output/)
+	assert.doesNotMatch(graphicsMessage(raw).join(" "), /WGSL|driver output/)
+	assert.notDeepEqual(graphicsMessage(shader), graphicsMessage(new GraphicsFailure("unsupported")))
+	assert.match(graphicsMessage(new GraphicsFailure("download"))[1], /connection/)
+})
+
+test("camera handedness uses a right-handed cross product", () => {
+	assert.deepEqual(M3.cross([0, 0, 1], [1, 0, 0]), [0, 1, 0])
 })

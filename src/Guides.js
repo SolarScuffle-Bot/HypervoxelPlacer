@@ -1,6 +1,6 @@
 import * as Canvas from "./Canvas.js"
 import * as M4 from "./Math/Mat4D.js"
-import { projectGuide, clipGuide } from "./Projection.js"
+import { projectGuide, clipGuide, gridScale } from "./Projection.js"
 
 const colors = ["#F00", "#0F0", "#00F", "#FF0"]
 const cursor = ["#F99", "#9F9", "#99F", "#FF9"]
@@ -85,6 +85,7 @@ export function drawGuides(camera, target, ui) {
 			}
 		}
 	}
+	if (ui.renderGrid) drawGrid(camera)
 	if (ui.renderOriginAxes) {
 		axes([-1, -1, 0], 1, p => M4.mul_4x4_4x1(camera.project3, [p[0],p[1],p[2],1]))
 		axes(M4.ZERO, 1, project)
@@ -97,4 +98,48 @@ export function drawGuides(camera, target, ui) {
 			line(project(M4.sub(target, delta)), project(M4.add(target, delta)), cursor[i])
 		}
 	} else axes(target, 10, project)
+}
+
+/** @param {import("./Projection.js").Camera} camera */
+function drawGrid(camera) {
+	const c = Canvas.guideContext
+	// The grid always ends at the projection cube, even when voxel clipping is off.
+	const bounded = camera.clip4D ? camera : { ...camera, clip4D: true }
+	const { step, radius } = gridScale(camera, Canvas.min)
+	const focus = camera.focus
+	const extent = Math.min(1.25 * radius, 2.5 * step)
+	// Iterate small local offsets even if the global lattice index exceeds 2^53.
+	const ticks = focus.map(x => {
+		const values = []
+		const remainder = x % step
+		for (let i = Math.ceil((remainder - extent) / step); i <= (remainder + extent) / step; i++)
+			values.push(x + (i * step - remainder))
+		return values
+	})
+	c.save()
+	c.lineWidth = 0.65
+	for (let axis = 0; axis < 4; axis++) {
+		const [u, v, w] = [0, 1, 2, 3].filter(i => i !== axis)
+		c.beginPath()
+		for (const i of ticks[u]) for (const j of ticks[v]) for (const k of ticks[w]) {
+			/** @type {Vector4} */
+			const p = [0, 0, 0, 0]
+			p[u] = i
+			p[v] = j
+			p[w] = k
+			p[axis] = focus[axis] - 2 * radius
+			const start = projectGuide(bounded, p)
+			p[axis] = focus[axis] + 2 * radius
+			const segment = clipGuide(start, projectGuide(bounded, p))
+			if (!segment) continue
+			const [a, b] = segment.map(screen)
+			if (!a || !b) continue
+			c.moveTo(a[0], a[1])
+			c.lineTo(b[0], b[1])
+		}
+		c.globalAlpha = 0.24
+		c.strokeStyle = cursor[axis]
+		c.stroke()
+	}
+	c.restore()
 }

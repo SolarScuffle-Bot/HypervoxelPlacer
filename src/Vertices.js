@@ -1,11 +1,11 @@
 export const TESSERACT_QUAD_INDICES = new Uint8Array([
 	// X Normal Cell
-	1, 9, 13, 5,
-	3, 7, 15, 11,
-	9, 11, 15, 13,
-	3, 1, 5, 7,
-	7, 5, 13, 15,
-	1, 3, 11, 9,
+	1, 5, 13, 9,
+	3, 11, 15, 7,
+	9, 13, 15, 11,
+	3, 7, 5, 1,
+	7, 15, 13, 5,
+	1, 9, 11, 3,
 
 	// -X Normal Cell
 	0, 8, 12, 4,
@@ -24,12 +24,12 @@ export const TESSERACT_QUAD_INDICES = new Uint8Array([
 	2, 3, 11, 10,
 
 	// -Y Normal Cell
-	4, 0, 8, 12,
-	1, 5, 13, 9,
-	8, 9, 13, 12,
-	1, 0, 4, 5,
-	5, 4, 12, 13,
-	0, 1, 9, 8,
+	4, 12, 8, 0,
+	1, 9, 13, 5,
+	8, 12, 13, 9,
+	1, 5, 4, 0,
+	5, 13, 12, 4,
+	0, 8, 9, 1,
 
 	// Z Normal Cell
 	4, 5, 7, 6,
@@ -40,12 +40,12 @@ export const TESSERACT_QUAD_INDICES = new Uint8Array([
 	4, 6, 14, 12,
 
 	// -Z Normal Cell
-	0, 1, 3, 2,
-	9, 8, 10, 11,
-	1, 0, 8, 9,
-	2, 3, 11, 10,
-	3, 1, 9, 11,
-	0, 2, 10, 8,
+	0, 2, 3, 1,
+	9, 11, 10, 8,
+	1, 9, 8, 0,
+	2, 10, 11, 3,
+	3, 11, 9, 1,
+	0, 8, 10, 2,
 
 	// W Normal Cell
 	9, 8, 10, 11,
@@ -56,12 +56,12 @@ export const TESSERACT_QUAD_INDICES = new Uint8Array([
 	11, 10, 14, 15,
 
 	// -W Normal Cell
-	1, 0, 2, 3,
-	4, 5, 7, 6,
-	0, 1, 5, 4,
-	3, 2, 6, 7,
-	1, 3, 7, 5,
-	2, 0, 4, 6,
+	1, 3, 2, 0,
+	4, 6, 7, 5,
+	0, 4, 5, 1,
+	3, 7, 6, 2,
+	1, 5, 7, 3,
+	2, 6, 4, 0,
 ])
 
 export const TESSERACT_VERTICES4 = [

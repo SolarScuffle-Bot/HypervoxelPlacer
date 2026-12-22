@@ -14,6 +14,7 @@ export let renderOriginAxes = true
 export let render4DCursor = true
 export let renderCoordinateLabels = false
 export let clip4D = true
+export let renderGrid = false
 export let renderUi = true
 
 export const UI_SLIDER = 0
@@ -328,6 +329,11 @@ Input.connect_keydownonce(() => {
     Sound.SOFT_CLICK_SOUND.play()
 }, "Digit5")
 
+Input.connect_keydownonce(() => {
+    renderGrid = !renderGrid
+    Sound.SOFT_CLICK_SOUND.play()
+}, "Digit6")
+
 /** @type {null | (() => void)} */
 let dragging = null
 /** @type {null | Slider} */
@@ -435,8 +441,10 @@ export function renderAll() {
 		topRightListOffset += 5
 	}
 
-	{
-		const text = `4D Clipping ${clip4D ? "On" : "Off"} [5]`
+	for (const text of [
+		`4D Clipping ${clip4D ? "On" : "Off"} [5]`,
+		`4D Grid ${renderGrid ? "On" : "Off"} [6]`,
+	]) {
 		const x = Canvas.uw * PADDING
 		const y = -Canvas.uh * (PADDING - topRightListOffset)
 		C.strokeText(text, x, y)
@@ -609,4 +617,44 @@ export function setMessage(message, persistent = false) {
 	clearTimeout(clearMessage)
 	output.textContent = persistent || renderUi ? message : ""
 	if (!persistent && message) clearMessage = window.setTimeout(() => { output.textContent = "" }, 4000)
+}
+
+/** @param {string[]} message */
+export function showGraphicsError([title, body]) {
+	// Keep a screen-reader announcement without duplicating the canvas text.
+	setMessage(title + ". " + body, true)
+	document.getElementById("message")?.classList.add("canvas-message")
+	function paint() {
+		C.save()
+		C.fillStyle = Canvas.DEFAULT_COLOR
+		C.fillRect(Canvas.left, Canvas.top, Canvas.cw, Canvas.ch)
+		C.textAlign = "center"
+		C.textBaseline = "middle"
+		C.fillStyle = "#fff"
+		const size = Math.min(24, Math.max(16, Canvas.min * 0.04))
+		const width = Math.min(Canvas.cw * 0.84, size * 25)
+		C.font = size + "px Cambria, serif"
+		const lines = [""]
+		for (const word of body.split(" ")) {
+			const line = lines[lines.length - 1]
+			const next = line ? line + " " + word : word
+			if (line && C.measureText(next).width > width) lines.push(word)
+			else lines[lines.length - 1] = next
+		}
+		const height = (2.5 + 1.4 * lines.length) * size
+		const scale = Math.min(1, 0.9 * Canvas.ch / height)
+		C.scale(scale, scale)
+		let y = -height / 2 + size
+		C.font = "italic " + size * 1.6 + "px Cambria, serif"
+		C.fillText(title, 0, y, width)
+		y += 2.2 * size
+		C.font = size + "px Cambria, serif"
+		for (const line of lines) {
+			C.fillText(line, 0, y, width)
+			y += 1.4 * size
+		}
+		C.restore()
+	}
+	paint()
+	window.addEventListener("resize", paint)
 }

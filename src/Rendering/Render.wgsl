@@ -6,8 +6,10 @@ struct Camera {
 	anchor: vec4i,
 	range4: vec2f,
 	count: u32,
+	orientation: f32, // sign = basis handedness, magnitude 2 for parallel rays
 	screen4: mat4x4f,
 	origin4: vec4f,
+	view4: vec4f,
 }
 struct Voxel {
 	center: vec4i,
@@ -40,13 +42,15 @@ fn corner(id: u32) -> vec4f {
 fn project(p: vec4f) -> vec4f {
 	return camera.clip * p + camera.offset;
 }
-fn visible(face: u32, p: vec4f, winding: u32) -> bool {
+fn visible(face: u32, mid: vec4f, winding: u32) -> bool {
+	let parallel = abs(camera.orientation) == 2.;
+	let p = select(mid - camera.view4, camera.view4, parallel);
 	let cells = faces[face].cells;
 	let a = p[cells.x >> 1u] * select(-1.,1.,(cells.x & 1u) != 0u);
 	let b = p[cells.y >> 1u] * select(-1.,1.,(cells.y & 1u) != 0u);
 	// A camera inside a cell must also participate in shared-square ownership.
 	let center = p - 0.5*(corner(faces[face].corners.x)+corner(faces[face].corners.z));
-	return all(abs(center)<=vec4f(0.5)) || (a < 0 && cells.z == winding) || (b < 0 && cells.w == winding);
+	return (!parallel && all(abs(center)<=vec4f(0.5))) || (a < 0 && cells.z == winding) || (b < 0 && cells.w == winding);
 }
 
 // Compact only visible squares. Each stream gets a disjoint slice of the instance buffer.
@@ -76,7 +80,8 @@ fn collect(@builtin(global_invocation_id) id: vec3u) {
 
 	// Homogeneous signed area remains valid when a corner crosses the near plane.
 	let area = dot(a.xyw, cross(du.xyw, dv.xyw));
-	let winding = select(0u,1u,area > 0);
+	// The 3D view reverses handedness. A reflected 4D basis cancels it.
+	let winding = select(0u,1u,area * camera.orientation < 0);
 	if (!visible(f, mid, winding)) { return; }
 	let mask = voxel.neighbors;
 	if ((mask & (1u << face.cells.x)) != 0 && visible(f ^ 1u, mid, winding)) { return; }

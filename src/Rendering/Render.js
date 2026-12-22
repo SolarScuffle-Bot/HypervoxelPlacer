@@ -1,3 +1,4 @@
+import { GraphicsFailure } from "./Failure.js"
 import { cameraBytes } from "../Projection.js"
 import { canvas } from "../Canvas.js"
 import { faces, intersectsScreen, intersectsDepth, createPacking, voxelBytes } from "./Geometry.js"
@@ -7,28 +8,41 @@ import { faces, intersectsScreen, intersectsDepth, createPacking, voxelBytes } f
 /** @typedef {import("../Projection.js").Camera} Camera */
 
 /** @param {(error:Error) => void} onFailure */
-export async function createRenderer(onFailure) {
+export async function createRenderer(onFailure, portable = false) {
+	if (!window.isSecureContext) throw new GraphicsFailure("insecure")
 	const adapter = await navigator.gpu?.requestAdapter()
-	if (!adapter) throw new Error("WebGPU unavailable. Use localhost or HTTPS with a WebGPU browser.")
-	const native = adapter.features.has("clip-distances")
+		.catch(error => { throw new GraphicsFailure("device", error) })
+	if (!adapter) throw new GraphicsFailure("unsupported")
+	const native = !portable && adapter.features.has("clip-distances")
 	const device = await adapter.requestDevice({ requiredFeatures: native ? ["clip-distances"] : [] })
+		.catch(error => { throw new GraphicsFailure("device", error) })
 	try {
 		/** @param {string} name */
 		async function shader(name) {
-			const response = await fetch(new URL(name, import.meta.url))
-			if (!response.ok) throw new Error("Could not load " + name)
-			return response.text()
+			try {
+				const response = await fetch(new URL(name, import.meta.url))
+				if (!response.ok) throw new Error(name + " HTTP " + response.status)
+				return await response.text()
+			} catch (error) {
+				throw new GraphicsFailure("download", error)
+			}
 		}
 		const [prefix, common] = await Promise.all([native ? shader("./Clip.wgsl") : "", shader("./Render.wgsl")])
 		const module = device.createShaderModule({ code: prefix + common })
 		const errors = (await module.getCompilationInfo()).messages.filter(m => m.type === "error")
-		if (errors.length) throw new Error(errors.map(m => m.lineNum + " " + m.message).join("\n"))
+		if (errors.length) throw new GraphicsFailure("shader", errors)
 		const render = await setup(device, module)
-		device.lost.then(info => onFailure(new Error("GPU device lost. " + info.message)))
-		device.addEventListener("uncapturederror", event => onFailure(new Error(/** @type {GPUUncapturedErrorEvent} */(event).error.message)))
+		device.lost.then(info => onFailure(new GraphicsFailure("lost", info)))
+		device.addEventListener("uncapturederror", event => {
+			const error = /** @type {GPUUncapturedErrorEvent} */(event).error
+			onFailure(new GraphicsFailure(typeof GPUOutOfMemoryError !== "undefined" && error instanceof GPUOutOfMemoryError ? "memory" : "unknown", error))
+		})
 		return Object.assign(render, { device })
 	} catch (error) {
 		device.destroy()
+		if (error instanceof GraphicsFailure) throw error
+		if (error instanceof Error && error.name === "GPUPipelineError")
+			throw new GraphicsFailure("shader", error)
 		throw error
 	}
 }
@@ -37,7 +51,7 @@ export async function createRenderer(onFailure) {
 async function setup(device, module) {
 	const native = device.features.has("clip-distances")
 	const context = canvas.getContext("webgpu")
-	if (!context) throw new Error("Could not create WebGPU context.")
+	if (!context) throw new GraphicsFailure("device")
 	const format = navigator.gpu.getPreferredCanvasFormat()
 	context.configure({ device, format, alphaMode: "premultiplied" })
 	/** @type {GPUBlendState} */

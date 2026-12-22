@@ -3,7 +3,7 @@ import * as M3 from "./Math/Mat3D.js"
 import * as M4 from "./Math/Mat4D.js"
 import * as M5 from "./Math/Mat5D.js"
 
-export const cameraBytes = 224
+export const cameraBytes = 240
 
 /** @typedef {ReturnType<typeof cameraMatrices>} Camera */
 /** @typedef {ReturnType<import("./GameState.js").getRenderState>} View */
@@ -67,6 +67,18 @@ export function cameraMatrices(state, width, height, clip4D = true) {
 	const anchor = new Int32Array(uniforms, 112, 4)
 	const range = new Float32Array(uniforms, 128, 2)
 	const count = new Uint32Array(uniforms, 136, 1)
+	// The perspective denominator vanishes at the near plane, ahead of the orbit eye.
+	// Orthogonal rays are parallel to the kernel of the sheared lens.
+	const view4 = new Float32Array(uniforms, 224, 4)
+	for (let i = 0; i < 4; i++)
+		view4[i] = state.currentProjection5 ? forward[i] + shear * (basis[i + 4] - basis[i]) : near * forward[i]
+	// Hopf lookAt can select either handedness. Expand the determinant along
+	// the largest forward component (the basis is orthonormal).
+	const row = forward.map(Math.abs).indexOf(Math.max(...forward.map(Math.abs)))
+	/** @param {number} col */
+	const minor = col => /** @type {Vector3} */ (basis.slice(col, col + 4).filter((_, i) => i !== row))
+	const handedness = Math.sign((-1) ** (row + 3) * forward[row] * M3.dot(minor(0), M3.cross(minor(4), minor(8))))
+	new Float32Array(uniforms, 140, 1)[0] = handedness * (state.currentProjection5 ? 2 : 1)
 	transforms.set(clip)
 	transforms.set(offset, 16)
 	transforms.set(forward, 20)
@@ -82,7 +94,9 @@ export function cameraMatrices(state, width, height, clip4D = true) {
 		screen.set(screen4)
 		screen.set(origin4, 16)
 	} else screen[19] = 1
-	return { project3, clip4D, screen4, origin4, clip, eye, forward, near, far, offset, uniforms, count, transforms, anchor, range }
+	const focus = state.use_hopf_coordinates ? M4.ZERO : state.focus4
+	const focusScale = state.currentProjection5 ? 1 : k * (distance - near)
+	return { focus, focusScale, project3, clip4D, screen4, origin4, clip, eye, forward, near, far, offset, uniforms, count, transforms, anchor, range }
 }
 
 /** @param {Camera} camera @param {Vector4} position */
@@ -113,4 +127,17 @@ export function clipGuide(a, b) {
 	/** @param {number} t */
 	const point = t => a.slice(0, 4).map((x, i) => x + t * (b[i] - x))
 	return [point(start), point(end)]
+}
+
+/** Choose a 1–2–5 interval from the world scale at the focal plane.
+ * @param {Camera} camera @param {number} pixels */
+export function gridScale(camera, pixels) {
+	const radius = camera.focusScale
+	const w = radius * camera.project3[15]
+	// Bound the number of lines in drawGrid, but let their spacing grow with zoom.
+	const desired = 90 * w / pixels
+	const decade = 10 ** Math.floor(Math.log10(desired))
+	const fraction = desired / decade
+	const step = decade * (fraction < 1.5 ? 1 : fraction < 3.5 ? 2 : fraction < 7.5 ? 5 : 10)
+	return { step, radius }
 }
