@@ -170,8 +170,10 @@
 		// every chord between its corners. Stay clear of rasterized boundaries.
 		const axisHits = [0,0,0,0]
 		const palette = [[255,0,0],[0,255,0],[0,0,255],[255,255,0]]
-		for (let frame=0; frame<12; frame++) {
+		for (let frame=0; frame<16; frame++) {
 			const state = {...base, distance4:2.5, xy4:frame*0.51, wz4:frame*0.37, yz3:frame*0.29, xy3:frame*0.41}
+			// Close 3D orbit around a small, distant 4D projection.
+			if (frame >= 12) Object.assign(state, { distance4:82.290, distance3:3 / 1.1 ** (frame + 16) })
 			const view = cameraMatrices(state,canvas.width,canvas.height)
 			const image = await pixels([red],state)
 			function screen(p) {
@@ -186,6 +188,7 @@
 				check(image[k+3]===255 && image[k+1]===0,"Missing face in camera frame "+frame)
 			}
 
+			if (frame >= 12) continue
 			// Sample real guide pixels away from the cursor, origin and tick marks.
 			drawGuides(view,[100,100,100,100],{renderOriginAxes:true,render4DCursor:true})
 			const guides = guideContext.getImageData(0,0,canvas.width,canvas.height).data

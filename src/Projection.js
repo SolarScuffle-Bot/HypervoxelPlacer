@@ -41,12 +41,15 @@ export function cameraMatrices(state, width, height, clip4D = true) {
 	// The original Canvas renderer divided by projected Z at each step.
 	// Put that denominator in clip.w and use a separate monotone depth for WebGPU.
 	const a = f / (f - n)
+	// At close zoom w at the focus shrinks to a*n. A fixed depth bias of n
+	// then clips through the focus. Limit it to 5% of focus w, preserving x/y zoom.
+	const depthBias = Math.min(n, 0.05 * a * (state.distance3 - n))
 	const shear = Math.SQRT1_2
 	// Shear relative to the focus plane so orthogonal modes keep the cursor centered.
 	/** @type {Matrix4} */
 	const lens = state.currentProjection4
 		? [x, 0, 0, 0, 0, y, 0, 0, x * shear, y * shear, 1 / f, 0, -x * shear * state.distance3, -y * shear * state.distance3, 0, 1]
-		: [x, 0, 0, 0, 0, y, 0, 0, 0, 0, a, a, 0, 0, -n * (a + 1), -n * a]
+		: [x, 0, 0, 0, 0, y, 0, 0, 0, 0, a, a, 0, 0, -n * a - depthBias, -n * a]
 	const project3 = M4.mul_4x4(lens, M4.inverse(camera4))
 	const basis = M5.trim_4x4(camera5)
 	const rotation = /** @type {Matrix4} */ (basis.map((_, i) => basis[4 * (i % 4) + Math.floor(i / 4)]))

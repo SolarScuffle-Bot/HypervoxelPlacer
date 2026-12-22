@@ -337,6 +337,20 @@ test("unit grid follows voxel corners and never subdivides them", () => {
 		assert.deepEqual(gridTicks(center), [center - 1.5, center - 0.5, center + 0.5, center + 1.5])
 })
 
+test("close 3D orbits keep the focused voxel and its grid corners inside the depth range", () => {
+	for (const distance3 of [0.21, 0.2, 0.19, 0.1]) {
+		for (const xy3 of [0, 0.6, 1.8]) {
+			const camera = cameraMatrices({ ...state, distance4: 82.29, distance3, xy3 }, 900, 700)
+			for (let i = 0; i < 16; i++) {
+				/** @type {Vector4} */
+				const p = [(i & 1) - 0.5, ((i >> 1) & 1) - 0.5, ((i >> 2) & 1) - 0.5, (i >> 3) - 0.5]
+				const corner = projectGuide(camera, p)
+				assert.ok(corner[2] > 0 && corner[2] < corner[3])
+			}
+		}
+	}
+})
+
 test("zoom never changes grid spacing or removes neighboring rows", () => {
 	for (const distance4 of [0.001, 0.933, 1.026, 2, 30, 1e8]) {
 		for (const distance3 of [0.5, 3, 1e6]) {
