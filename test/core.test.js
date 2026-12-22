@@ -7,7 +7,7 @@ import * as M4 from "../src/Math/Mat4D.js"
 import * as M5 from "../src/Math/Mat5D.js"
 import * as Spring from "../src/Math/Spring.js"
 import * as M3 from "../src/Math/Mat3D.js"
-import { cameraMatrices, projectGuide, clipGuide, gridScale } from "../src/Projection.js"
+import { cameraMatrices, projectGuide, clipGuide, gridScale, gridTicks } from "../src/Projection.js"
 import { serializeSnapshot, parseSnapshot } from "../src/BuildFormat.js"
 
 test("lookAlong basis getters match the basis and position in each matrix", () => {
@@ -329,6 +329,26 @@ test("4D clipping is optional, leaves the final transform intact and keeps cross
 		const point = projectGuide(camera, M4.ZERO)
 		assert.equal(point.length, 12)
 		assert.ok(point.slice(6).every(n => n > 0))
+	}
+})
+
+test("unit grid follows voxel corners and never subdivides them", () => {
+	for (const center of [-10000000, -1, 0, 4, 10000000])
+		assert.deepEqual(gridTicks(center, 1), [center - 0.5, center + 0.5])
+	for (const distance4 of [0.001, 0.933, 1.026, 2]) {
+		const camera = cameraMatrices({ ...state, distance4 }, 1920, 1080)
+		assert.equal(gridScale(camera, 1080).step, 1)
+	}
+})
+
+test("coarse grids stay on voxel boundaries with at most three ticks per dimension", () => {
+	for (const center of [-29.12, -2, 0, 1.75, 10, 10000000]) {
+		for (const step of [1, 2, 5, 10, 100, 5e8]) {
+			const ticks = gridTicks(center, step)
+			assert.ok(ticks.length >= 2 && ticks.length <= 3)
+			assert.ok(ticks[0] <= center && ticks[ticks.length - 1] >= center)
+			assert.ok(ticks.every((x, i) => Number.isInteger(x + 0.5) && x === ticks[0] + i * step))
+		}
 	}
 })
 

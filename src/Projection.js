@@ -134,10 +134,22 @@ export function clipGuide(a, b) {
 export function gridScale(camera, pixels) {
 	const radius = camera.focusScale
 	const w = radius * camera.project3[15]
-	// Bound the number of lines in drawGrid, but let their spacing grow with zoom.
-	const desired = 90 * w / pixels
+	// Target about 105 CSS pixels per interval at the focal plane, down to one voxel.
+	const desired = Math.max(1, 105 * w / pixels)
 	const decade = 10 ** Math.floor(Math.log10(desired))
 	const fraction = desired / decade
 	const step = decade * (fraction < 1.5 ? 1 : fraction < 3.5 ? 2 : fraction < 7.5 ? 5 : 10)
 	return { step, radius }
+}
+
+/** Voxel centers are integers. Keep every grid level on half-integer boundaries.
+ * Each additional coordinate multiplies the number of lines in the other axes.
+ * @param {number} center @param {number} step */
+export function gridTicks(center, step) {
+	const phase = -0.5
+	const first = Math.ceil((center - phase) / step - 1.25)
+	const last = Math.floor((center - phase) / step + 1.25)
+	const ticks = []
+	for (let i = first; i <= last; i++) ticks.push(phase + i * step)
+	return ticks
 }

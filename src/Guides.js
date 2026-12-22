@@ -1,6 +1,6 @@
 import * as Canvas from "./Canvas.js"
 import * as M4 from "./Math/Mat4D.js"
-import { projectGuide, clipGuide, gridScale } from "./Projection.js"
+import { projectGuide, clipGuide, gridScale, gridTicks } from "./Projection.js"
 
 const colors = ["#F00", "#0F0", "#00F", "#FF0"]
 const cursor = ["#F99", "#9F9", "#99F", "#FF9"]
@@ -101,7 +101,6 @@ export function drawGuides(camera, target, ui) {
 			}
 		}
 	}
-	if (ui.renderGrid) drawGrid(camera)
 	if (ui.renderOriginAxes) {
 		axes([-1, -1, 0], 1, p => M4.mul_4x4_4x1(camera.project3, [p[0],p[1],p[2],1]))
 		axes(M4.ZERO, 1, project)
@@ -117,21 +116,14 @@ export function drawGuides(camera, target, ui) {
 }
 
 /** @param {import("./Projection.js").Camera} camera */
-function drawGrid(camera) {
-	const c = Canvas.guideContext
+export function drawGrid(camera) {
+	// Keep the wireframe visible over solid voxels, like the clipping border.
+	const c = Canvas.hud
 	// The grid always ends at the projection cube, even when voxel clipping is off.
 	const bounded = camera.clip4D ? camera : { ...camera, clip4D: true }
-	const { step, radius } = gridScale(camera, Canvas.min)
+	const { step } = gridScale(camera, Canvas.min)
 	const focus = camera.focus
-	const extent = Math.min(1.25 * radius, 2.5 * step)
-	// Iterate small local offsets even if the global lattice index exceeds 2^53.
-	const ticks = focus.map(x => {
-		const values = []
-		const remainder = x % step
-		for (let i = Math.ceil((remainder - extent) / step); i <= (remainder + extent) / step; i++)
-			values.push(x + (i * step - remainder))
-		return values
-	})
+	const ticks = focus.map(x => gridTicks(x, step))
 	c.save()
 	c.lineWidth = 0.65
 	for (let axis = 0; axis < 4; axis++) {
@@ -143,9 +135,9 @@ function drawGrid(camera) {
 			p[u] = i
 			p[v] = j
 			p[w] = k
-			p[axis] = focus[axis] - 2 * radius
+			p[axis] = ticks[axis][0]
 			const start = projectGuide(bounded, p)
-			p[axis] = focus[axis] + 2 * radius
+			p[axis] = ticks[axis][ticks[axis].length - 1]
 			const segment = clipGuide(start, projectGuide(bounded, p))
 			if (!segment) continue
 			const [a, b] = segment.map(screen)

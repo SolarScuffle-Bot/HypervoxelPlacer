@@ -6,7 +6,7 @@ import * as Ui from "./src/Ui.js"
 import "./src/Controls.js"
 import { updateAllSprings } from "./src/Math/Spring.js"
 import { cameraMatrices } from "./src/Projection.js"
-import { drawClipCube, drawGuides } from "./src/Guides.js"
+import { drawClipCube, drawGrid, drawGuides } from "./src/Guides.js"
 import { createRenderer } from "./src/Rendering/Render.js"
 
 /** @typedef {ReturnType<typeof import("./src/Rendering/Software.js").createSoftwareRenderer>} SoftwareDraw */
@@ -70,6 +70,7 @@ async function start(mode, portable = false) {
 					draw(camera, GameState)
 					drawGuides(camera, GameState.focus4.target, Ui)
 					Canvas.hud.clearRect(-Canvas.cw / 2, -Canvas.ch / 2, Canvas.cw, Canvas.ch)
+					if (Ui.renderGrid) drawGrid(camera)
 					drawClipCube(camera)
 					if (Ui.renderUi) Ui.renderAll()
 				}
