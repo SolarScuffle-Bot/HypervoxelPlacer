@@ -58,6 +58,8 @@
 		key("KeyZ")
 		key("Space")
 		const placed = snapshot()
+		check(Ui.alpha_slider.alpha === 0.75, "Expected the penultimate transparency bar")
+		check(Math.abs(game.getHypervoxels()[0].color[3] - 0.24) < 1e-9, "Wrong default placement opacity")
 		check(game.hasVoxelAtCursor() && game.focus4.target[0] === 1, "Placement failed")
 		// Capture the generated download inside this test page without writing to disk.
 		const click = HTMLAnchorElement.prototype.click

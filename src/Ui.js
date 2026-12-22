@@ -119,7 +119,7 @@ export const lightness_slider = new_slider({
 const alphaScale = 0.95
 export const alpha_slider = new_slider({
 	...sliderBounds(37.5),
-	alpha: 0,
+	alpha: 0.75, // Center of the fifth of six bars (76% transparency).
 	stroke: 2,
 	steps: 6,
 	color: a => { return `hsla(${sliderHue}, ${sliderSaturation}%, ${sliderLightness}%, ${1 - alphaScale * a})` }
