@@ -5,6 +5,7 @@
 	"type": "module",
 	"scripts": {
 		"dev": "node dev-server.mjs",
+		"cache": "node tools/cache.mjs",
 		"test": "node --test",
 		"check": "tsc -p jsconfig.json"
 	},

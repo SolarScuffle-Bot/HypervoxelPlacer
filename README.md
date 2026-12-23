@@ -42,6 +42,7 @@ Save before reloading or closing the page. A successful load replaces the build.
 
 ## Verification
 
+- Run `npm run cache` after changing JavaScript or WGSL to refresh the versioned URLs in index.html.
 - `npm test` runs the Node regression tests.
 - `npm ci` then `npm run check` runs strict JavaScript type checking using the locked development tools. It covers the active app, local server and Node tests. The standalone historical Math.js and Render_OLD.js experiments are excluded. Browser fixture scripts and WGSL run in the browser.
 - [Browser tests](http://127.0.0.1:5173/test/browser.html) run in a separate tab. Use [the Canvas tests](http://127.0.0.1:5173/test/browser.html?renderer=canvas) to exercise the fallback explicitly. Both check rotating faces, axis colors, clipping, transparency, editing and file operations. The WebGPU tests also destroy the graphics device once to verify recovery.

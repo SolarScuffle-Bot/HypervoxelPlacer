@@ -21,14 +21,16 @@ export async function createRenderer(onFailure, portable = false) {
 		/** @param {string} name */
 		async function shader(name) {
 			try {
-				const response = await fetch(new URL(name, import.meta.url))
+				const url = new URL(name, import.meta.url)
+				url.search = new URL(import.meta.url).search
+				const response = await fetch(url)
 				if (!response.ok) throw new Error(name + " HTTP " + response.status)
 				return await response.text()
 			} catch (error) {
 				throw new GraphicsFailure("download", error)
 			}
 		}
-		const [prefix, common] = await Promise.all([native ? shader("./Clip.wgsl") : "", shader("./Render.wgsl?v=ridges1")])
+		const [prefix, common] = await Promise.all([native ? shader("./Clip.wgsl") : "", shader("./Render.wgsl")])
 		const module = device.createShaderModule({ code: prefix + common })
 		const errors = (await module.getCompilationInfo()).messages.filter(m => m.type === "error")
 		if (errors.length) throw new GraphicsFailure("shader", errors)
