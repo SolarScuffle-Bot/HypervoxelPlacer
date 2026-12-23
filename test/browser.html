@@ -287,6 +287,31 @@
 		check(!failures.length,"Opacity failures "+failures.length+"/"+covered+" "+JSON.stringify(failures.slice(0,5)))
 		check(covered>10,"Insufficient transparent samples")
 		check(visible(pair) && pair.every((x,i)=>Math.abs(x-reversed[i])<4),"Transparent order mismatch")
+		// Changing only the tint must not add a layer at a flat join.
+		// Swap red and blue to check both exterior contributions, even where they overlap.
+		for (let axis = 0; axis < 4; axis++) {
+			const position = [0,0,0,0]
+			position[axis] = 1
+			for (const turn of [0, 0.73, 2.4]) {
+				const view = {...base,xy4:turn,wy4:-turn,xy3:turn/2,yz3:turn/3}
+				const tint = turn === 0 ? 0.5 : 0.24
+				const neighbor = {position,color:[0,0,1,tint]}
+				const tinted = await pixels([glass,neighbor],view)
+				const same = await pixels([glass,{position,color:[1,0,0,tint]}],view)
+				const swap = await pixels([{position,color:[1,0,0,tint]},{...glass,color:[0,0,1,0.5]}],view)
+				let redTotal = 0, blueTotal = 0
+				for (let i=0;i<tinted.length;i+=4) {
+					if (Math.abs(tinted[i+3]-same[i+3])>2 || Math.abs(tinted[i+3]-swap[i+3])>2)
+						throw new Error("Tint changed coverage on axis "+axis+" at "+turn)
+					if (!tinted[i+3]) continue
+					if (Math.abs(tinted[i]-swap[i+2])>3 || Math.abs(tinted[i+2]-swap[i])>3 || tinted[i+1]>1)
+						throw new Error("Incorrect exterior color on axis "+axis+" at "+turn)
+					redTotal += tinted[i]
+					blueTotal += tinted[i+2]
+				}
+				check(redTotal>0 && blueTotal>0,"Missing exterior tint on axis "+axis+" at "+turn)
+			}
+		}
 		for (const view of [{xy4:1.1,wy4:2.2},{use_hopf_coordinates:true},{currentProjection4:1},{currentProjection5:1},{currentProjection4:1,currentProjection5:1}]) {
 			check(visible(await pixels([red],{...base,...view})),"Empty view "+JSON.stringify(view))
 		}

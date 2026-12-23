@@ -462,3 +462,25 @@ test("focus settles without repeatedly crossing the target cell boundary", () =>
 	}
 	assert.equal(spring.position[0], 0)
 })
+
+test("adjacent transparent colors keep separate exterior materials and hide the shared cube", () => {
+	for (let axis = 0; axis < 4; axis++) for (const alpha of [0.24, 0.5, 0.75]) {
+		/** @type {import("../src/BuildFormat.js").Voxel} */
+		const red = { position: [0,0,0,0], color: [1,0,0,0.5] }
+		/** @type {import("../src/BuildFormat.js").Voxel} */
+		const blue = { position: [0,0,0,0], color: [0,0,1,alpha] }
+		blue.position[axis] = 1
+		for (const [first, second] of [[red, blue], [blue, red]]) {
+			const packing = createPacking()
+			packing.reset([first])
+			const {data} = packing.edit(second)
+			assert.deepEqual(data.slice(0,96), packVoxels([first, second]).data)
+			for (const [i, cell] of [first, second].entries()) {
+				assert.deepEqual(new Float32Array(data, i*48+16, 4), new Float32Array(cell.color))
+				assert.equal(new Uint32Array(data)[i*12+8], 1 << (2*axis + Number(cell === red)))
+			}
+			const removed = packing.edit({position:second.position, color:null})
+			assert.deepEqual(removed.data.slice(0,48), packVoxels([first]).data)
+		}
+	}
+})
