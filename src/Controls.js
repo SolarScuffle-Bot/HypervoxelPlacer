@@ -38,9 +38,7 @@ const moveKeys = [
 	["KeyR", [0, 0, 0, 1]], ["KeyF", [0, 0, 0, -1]],
 ]
 for (const [key, delta] of moveKeys) {
-	// The slider-era bindings intentionally remain one-shot for D.
-	const connect = key === "KeyD" ? Input.connect_keydownonce : Input.connect_keydown
-	connect(() => {
+	Input.connect_keydown(() => {
 		const next = M4.add(focus4.target, delta)
 		if (next.some(x => Math.abs(x) > MAX_COORDINATE)) return Ui.setMessage("Grid limit reached.")
 		focus4.target = next

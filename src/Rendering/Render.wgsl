@@ -104,6 +104,16 @@ fn collect(@builtin(global_invocation_id) id: vec3u) {
 	if ((mask & (1u << face.cells.x)) != 0 && visible(f ^ 1u, mid, winding)) { return; }
 	if ((mask & (1u << face.cells.y)) != 0 && visible(f ^ 2u, mid, winding)) { return; }
 	if ((mask & (1u << (8u + f))) != 0 && visible(f ^ 3u, mid, winding)) { return; }
+
+	// An affine plane distance reaches its maximum at a corner.
+	// Cull only if every corner is beyond the same 4D projection boundary.
+	let q = camera.screen4 * mid + camera.origin4;
+	let x = camera.screen4 * u;
+	let y = camera.screen4 * v;
+	let plus = q.www + q.xyz + 0.5*(abs(x.www+x.xyz)+abs(y.www+y.xyz));
+	let minus = q.www - q.xyz + 0.5*(abs(x.www-x.xyz)+abs(y.www-y.xyz));
+	let margin = 1e-5 * max(1.,max(abs(q.w),length(q.xyz)));
+	if (any(min(plus,minus) < vec3f(-margin))) { return; }
 	let stream = select(0u,1u,voxel.color.a < 1);
 	let slot = atomicAdd(&draws[stream].instances,1u);
 	instances[stream*camera.count*24u + slot] = id.x;
