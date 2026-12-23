@@ -1,7 +1,8 @@
+import { createUpload, uploadBytes } from "./Upload.js"
 import { GraphicsFailure } from "./Failure.js"
 import { cameraBytes } from "../Projection.js"
 import { canvas } from "../Canvas.js"
-import { faces, intersectsScreen, intersectsDepth, sceneCache, voxelBytes } from "./Geometry.js"
+import { faces, intersectsScreen, intersectsDepth, sceneCache } from "./Geometry.js"
 
 /** @typedef {import("../BuildFormat.js").Voxel} Voxel */
 /** @typedef {Pick<typeof import("../GameState.js"), "revision" | "getSceneChange">} Scene */
@@ -27,7 +28,7 @@ export async function createRenderer(onFailure, portable = false) {
 				throw new GraphicsFailure("download", error)
 			}
 		}
-		const [prefix, common] = await Promise.all([native ? shader("./Clip.wgsl") : "", shader("./Render.wgsl")])
+		const [prefix, common] = await Promise.all([native ? shader("./Clip.wgsl") : "", shader("./Render.wgsl?v=compact1")])
 		const module = device.createShaderModule({ code: prefix + common })
 		const errors = (await module.getCompilationInfo()).messages.filter(m => m.type === "error")
 		if (errors.length) throw new GraphicsFailure("shader", errors)
@@ -107,7 +108,8 @@ async function setup(device, module) {
 	/** @param {number} capacity */
 	function batch(capacity) {
 		const uniform = buffer(cameraBytes, GPUBufferUsage.UNIFORM)
-		const voxels = buffer(capacity * voxelBytes, storage)
+		const voxels = buffer(uploadBytes(capacity), storage)
+		const encode = createUpload(capacity)
 		const instances = buffer(capacity * 24 * 8, storage | GPUBufferUsage.VERTEX)
 		const indirect = buffer(32, storage | GPUBufferUsage.INDIRECT)
 		/** @param {GPUComputePipeline | GPURenderPipeline} pipeline */
@@ -128,8 +130,9 @@ async function setup(device, module) {
 			upload(data, offset, length, first) {
 				count = length
 				const start = Math.max(0, first - offset)
-				if (start < count) device.queue.writeBuffer(voxels, start * voxelBytes, data,
-					(offset + start) * voxelBytes, (count - start) * voxelBytes)
+				encode(data, offset, count, start, (word, bytes) => {
+					device.queue.writeBuffer(voxels, word * 4, bytes.buffer, bytes.byteOffset, bytes.byteLength)
+				})
 			},
 			/** @param {GPUComputePassEncoder} pass @param {Camera} camera */
 			cull(pass, camera) {

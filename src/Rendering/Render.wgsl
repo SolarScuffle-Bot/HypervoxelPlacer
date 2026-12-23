@@ -28,7 +28,7 @@ struct Draw {
 	firstInstance: u32,
 }
 @group(0) @binding(0) var<uniform> camera: Camera;
-@group(0) @binding(1) var<storage, read> voxels: array<Voxel>;
+@group(0) @binding(1) var<storage, read> voxels: array<u32>;
 @group(0) @binding(2) var<storage, read> faces: array<Face>;
 @group(0) @binding(3) var<storage, read_write> instances: array<u32>;
 @group(0) @binding(4) var<storage, read_write> draws: array<Draw, 2>;
@@ -36,6 +36,23 @@ struct Draw {
 fn relative(center: vec4i) -> vec4f {
 	return vec4f(center - camera.anchor) - camera.fraction;
 }
+// See Upload.js. Scalar storage avoids vec4 alignment padding.
+fn read4(i: u32) -> vec4u {
+	return vec4u(voxels[i], voxels[i+1u], voxels[i+2u], voxels[i+3u]);
+}
+fn decode(i: u32) -> Voxel {
+	let table = voxels[0];
+	if (table == 0u) {
+		let p = 1u + 9u*i;
+		return Voxel(bitcast<vec4i>(read4(p)), bitcast<vec4f>(read4(p+4u)), voxels[p+8u]);
+	}
+	let record = voxels[1u+2u*i];
+	let p = table + 8u*(record >> 16u);
+	let local = (vec4u(record) >> vec4u(0u,4u,8u,12u)) & vec4u(15u);
+	return Voxel(bitcast<vec4i>(read4(p)) + vec4i(local),
+		bitcast<vec4f>(read4(p+4u)), voxels[2u+2u*i]);
+}
+
 fn corner(id: u32) -> vec4f {
 	return vec4f((vec4u(id) >> vec4u(0,1,2,3)) & vec4u(1)) - vec4f(0.5);
 }
@@ -58,7 +75,7 @@ fn visible(face: u32, mid: vec4f, winding: u32) -> bool {
 fn collect(@builtin(global_invocation_id) id: vec3u) {
 	let i = id.x / 24u;
 	if (i >= camera.count) { return; }
-	let voxel = voxels[i];
+	let voxel = decode(i);
 	if (voxel.color.a == 0) { return; }
 	let f = id.x % 24u;
 	let face = faces[f];
@@ -97,7 +114,7 @@ struct Geometry {
 	color: vec4f,
 }
 fn geometry(vertex: u32, instance: u32) -> Geometry {
-	let voxel = voxels[instance/24u];
+	let voxel = decode(instance/24u);
 	let id = faces[instance%24u].corners[vertex ^ (vertex >> 1u)];
 	return Geometry(relative(voxel.center) + corner(id), voxel.color);
 }
