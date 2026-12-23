@@ -115,6 +115,11 @@ function drawSquares(camera, scene, paint) {
 /** @param {ImageData} image */
 function surface(image) {
 	const { width, height, data } = image
+	// Shared byte and word views preserve ImageData rounding and native byte order.
+	const pixels = new Uint32Array(data.buffer, data.byteOffset, width * height)
+	const rgba = new Uint8ClampedArray(4)
+	const packed = new Uint32Array(rgba.buffer)
+	rgba[3] = 255
 	const depth = new Float32Array(width * height)
 	let layers = new Float32Array(0)
 	// A convex quad gains at most one vertex per clipping plane.
@@ -123,6 +128,10 @@ function surface(image) {
 	/** @param {number[][]} poly @param {Float32Array} color @param {number} k */
 	function paint(poly, color, k) {
 		const red = color[k] * 255, green = color[k+1] * 255, blue = color[k+2] * 255, alpha = color[k+3]
+		rgba[0] = red
+		rgba[1] = green
+		rgba[2] = blue
+		const pixel = packed[0]
 		let top = height, bottom = 0
 		for (let i = 0; i < poly.length; i++) {
 			const p = poly[i]
@@ -150,16 +159,18 @@ function surface(image) {
 			if (start >= stop) continue
 			const dz = (z1 - z0) / (right - left)
 			let z = z0 + (start + 0.5 - left) * dz
+			if (alpha === 1) {
+				for (let i = y * width + start; i < y * width + stop; i++, z += dz) {
+					const d = Math.fround(z)
+					if (d > depth[i]) continue
+					depth[i] = d
+					pixels[i] = pixel
+				}
+				continue
+			}
 			for (let i = y * width + start; i < y * width + stop; i++, z += dz) {
 				const d = Math.fround(z)
-				if (d > depth[i]) continue
-				if (alpha === 1) {
-					depth[i] = d
-					data[4*i] = red
-					data[4*i+1] = green
-					data[4*i+2] = blue
-					data[4*i+3] = 255
-				} else if (d < depth[i]) {
+				if (d < depth[i]) {
 					const weight = alpha * Math.min(1, Math.max(0.01, (1 - d) ** 3 * 1000))
 					layers[5*i] += weight * red
 					layers[5*i+1] += weight * green
