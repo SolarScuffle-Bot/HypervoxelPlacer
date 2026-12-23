@@ -2,7 +2,7 @@ import { voxelBytes } from "./Geometry.js"
 
 // Word 0 is the table offset, or zero for nine-word literal records.
 // A compact record has four 4-bit coordinates, a 16-bit table index,
-// and the original 32 ownership flags. Table entries retain all f32 bits.
+// and 32 boundary flags. Table entries retain all f32 bits.
 export const uploadBytes = (/** @type {number} */ capacity) => 4 + 36 * capacity
 
 /** @param {number} capacity */

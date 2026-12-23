@@ -91,7 +91,9 @@ export function cameraMatrices(state, width, height, clip4D = true) {
 		anchor[i] = Math.max(-MAX_COORDINATE, Math.min(MAX_COORDINATE, Math.round(eye[i])))
 		transforms[24 + i] = eye[i] - anchor[i]
 	}
-	range[0] = near
+	// At the perspective eye all homogeneous coordinates vanish. Clip just
+	// beyond it so rounding cannot expand that one point across the screen.
+	range[0] = state.currentProjection5 ? near : near * 1.0001
 	range[1] = far
 	// With clipping disabled the six side distances are constant and positive.
 	const screen = new Float32Array(uniforms, 144, 20)
@@ -107,7 +109,7 @@ export function cameraMatrices(state, width, height, clip4D = true) {
 export function projectGuide(camera, position) {
 	const relative = M4.sub(position, camera.eye)
 	const depth = M4.dot(camera.forward, relative)
-	const point = [...M4.add(M4.mul_4x4_4x1(camera.clip, relative), camera.offset), depth - camera.near, camera.far - depth]
+	const point = [...M4.add(M4.mul_4x4_4x1(camera.clip, relative), camera.offset), depth - camera.range[0], camera.far - depth]
 	if (camera.clip4D) {
 		const [x, y, z, w] = M4.add(M4.mul_4x4_4x1(camera.screen4, relative), camera.origin4)
 		point.push(w + x, w - x, w + y, w - y, w + z, w - z)

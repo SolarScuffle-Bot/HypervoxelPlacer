@@ -24,7 +24,8 @@ export const wx4 = Spring.create(0, 40, 0.5)
 export const wy4 = Spring.create(0, 40, 0.5)
 export const wz4 = Spring.create(0, 20, 0.75)
 
-export const focus4 = Spring.create(M4.ZERO, 40, 0.75)
+// Avoid recrossing a cell boundary as the projection eye settles.
+export const focus4 = Spring.create(M4.ZERO, 40, 1)
 export const distance4 = Spring.create(2, 20, 0.75)
 
 export let zeta1 = 0

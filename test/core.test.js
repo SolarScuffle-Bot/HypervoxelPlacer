@@ -209,12 +209,12 @@ test("the default focus stays centered in every projection pair", () => {
 	}
 })
 
-test("equal alpha ties are stable and unrelated hash collisions never hide a square", () => {
+test("axial occupancy is symmetric and unrelated hash collisions never hide a square", () => {
 	/** @type {import("../src/BuildFormat.js").Voxel} */
 	const other = { position: [1, 0, 0, 0], color: [0, 1, 0, 1] }
 	for (const scene of [[voxel, other], [other, voxel]]) {
 		const ints = new Uint32Array(packVoxels(scene).data)
-		assert.equal(ints[scene.indexOf(voxel) * 12 + 8], 0)
+		assert.equal(ints[scene.indexOf(voxel) * 12 + 8], 2)
 		assert.equal(ints[scene.indexOf(other) * 12 + 8], 1)
 	}
 	other.position = [5, 0, 0, 0]
@@ -420,4 +420,45 @@ test("graphics failures give distinct advice without exposing driver diagnostics
 
 test("camera handedness uses a right-handed cross product", () => {
 	assert.deepEqual(M3.cross([0, 0, 1], [1, 0, 0]), [0, 1, 0])
+})
+
+test("flat joins hide six squares per side and bends keep their exterior ridge", () => {
+	const glass = /** @type {RGBA} */ ([1, 0, 0, 0.5])
+	/** @param {Vector4} position */
+	const cell = position => ({position, color: glass})
+	const origin = cell([0, 0, 0, 0])
+	for (let axis = 0; axis < 4; axis++) {
+		const position = /** @type {Vector4} */ ([0, 0, 0, 0])
+		position[axis] = 1
+		const pair = new Uint32Array(packVoxels([origin, cell(position)]).data)
+		for (const [offset, direction] of [[8, 2*axis + 1], [20, 2*axis]]) {
+			assert.equal(pair[offset], 1 << direction)
+			let hidden = 0
+			for (let f = 0; f < 24; f++) {
+				const axes = (1 << faces[8*f+4]) | (1 << faces[8*f+5])
+				if (pair[offset] & axes) hidden++
+			}
+			assert.equal(hidden, 6)
+		}
+	}
+	const x = cell([1, 0, 0, 0]), xy = cell([1, 1, 0, 0])
+	const packing = createPacking()
+	packing.reset([origin, x])
+	const bend = packing.edit(xy)
+	const ridge = 1 << (8 + 3) // +X, +Y
+	assert.ok(new Uint32Array(bend.data)[8] & ridge)
+	const flat = packing.edit({position:xy.position, color:null})
+	assert.equal(new Uint32Array(flat.data)[8], 2)
+	assert.equal(new Uint32Array(packVoxels([origin, {...x, color:[0,0,0,0]}]).data)[8], 0)
+	assert.equal(new Uint32Array(packVoxels([voxel, x]).data)[8], 0)
+})
+
+test("focus settles without repeatedly crossing the target cell boundary", () => {
+	const spring = Spring.create([1,0,0,0], game.focus4.frequency, game.focus4.damping)
+	spring.target = [0,0,0,0]
+	for (let i = 0; i < 60; i++) {
+		Spring.updateAllSprings(1/60)
+		assert.ok(spring.position[0] >= 0)
+	}
+	assert.equal(spring.position[0], 0)
 })

@@ -221,6 +221,17 @@
 		const local = await pixels([red],{...base,xy4:0.14})
 		check(local.every((x,i)=>translated[i]===x),"Large grid drift")
 		const glass = {...red,color:[1,0,0,0.5]}
+		// A corner coincides with the perspective eye as the focus settles.
+		const grazing = [{...glass,position:[-1,-1,-1,-2]}]
+		let lastOpacity = 0
+		for (const x of [0.05329584,0.03063169,0.01741143,0.00092506,0.00015,0.00008146,0.00001,0.000001,0]) {
+			const image = await pixels(grazing,{...base,focus4:[x,0,0,0]})
+			let opacity = 0
+			for (let i=3;i<image.length;i+=4) opacity += image[i]
+			check(opacity && (!lastOpacity || Math.abs(opacity-lastOpacity)<0.1*lastOpacity),
+				"Transparent flash at "+x+" from "+lastOpacity+" to "+opacity)
+			lastOpacity = opacity
+		}
 		await pixels(game)
 		game.toggleHypervoxel(blue.position,blue.color)
 		await pixels(game)
@@ -240,10 +251,11 @@
 		const camera = cameraMatrices(base,canvas.width,canvas.height)
 		const unique = new Map()
 		const cross = ([x,y],[u,v],[a,b]) => (u-x)*(b-y)-(v-y)*(a-x)
-		let duplicates = 0
+		let seams = 0
 		for (const {position,color} of [glass,blue]) {
 			for (let q=0; q<quads.length; q+=4) {
 				const world = Array.from(quads.slice(q,q+4),id=>position.map((x,i)=>x+corners[id*4+i]-0.5))
+				if (world.every(p=>p[1]===0.5)) { seams++; continue }
 				const axis = Math.floor(q/48)
 				const sign = world[0][axis]-position[axis]
 				if ((camera.eye[axis]+camera.near*camera.forward[axis]-world[0][axis])*sign<=0) continue
@@ -255,11 +267,10 @@
 				if (cross(...points)<=0) continue
 				const key = world.map(p=>p.join()).sort().join("/")
 				const before = unique.get(key)
-				if (before && before.alpha !== color[3]) duplicates++
 				if (!before || before.alpha < color[3]) unique.set(key,{points,alpha:color[3]})
 			}
 		}
-		check(duplicates>0,"Fixture must cover a shared visible face")
+		check(seams===24,"Expected six shared squares from each pair of incident cells")
 		let covered = 0, failures = []
 		for(let y=0;y<canvas.height;y+=7) for(let x=0;x<canvas.width;x+=7) {
 			let transmission = 1, edge = false

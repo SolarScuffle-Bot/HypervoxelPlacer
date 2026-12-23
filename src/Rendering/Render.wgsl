@@ -59,7 +59,7 @@ fn corner(id: u32) -> vec4f {
 fn project(p: vec4f) -> vec4f {
 	return camera.clip * p + camera.offset;
 }
-fn visible(face: u32, mid: vec4f, winding: u32) -> bool {
+fn visible(face: u32, mid: vec4f, winding: u32, blocked: u32) -> bool {
 	let parallel = abs(camera.orientation) == 2.;
 	let p = select(mid - camera.view4, camera.view4, parallel);
 	let cells = faces[face].cells;
@@ -67,7 +67,9 @@ fn visible(face: u32, mid: vec4f, winding: u32) -> bool {
 	let b = p[cells.y >> 1u] * select(-1.,1.,(cells.y & 1u) != 0u);
 	// A camera inside a cell must also participate in shared-square ownership.
 	let center = p - 0.5*(corner(faces[face].corners.x)+corner(faces[face].corners.z));
-	return (!parallel && all(abs(center)<=vec4f(0.5))) || (a < 0 && cells.z == winding) || (b < 0 && cells.w == winding);
+	let inside = !parallel && all(abs(center)<=vec4f(0.5));
+	return (blocked != 1u && (inside || a < 0) && cells.z == winding) ||
+		(blocked != 2u && (inside || b < 0) && cells.w == winding);
 }
 
 // Compact only visible squares. Each stream gets a disjoint slice of the instance buffer.
@@ -79,6 +81,11 @@ fn collect(@builtin(global_invocation_id) id: vec3u) {
 	if (voxel.color.a == 0) { return; }
 	let f = id.x % 24u;
 	let face = faces[f];
+	// A flat join or fully surrounded square has no exterior ridge.
+	let mask = voxel.neighbors;
+	let blocked = ((mask >> face.cells.x) & 1u) | (((mask >> face.cells.y) & 1u) << 1u);
+	let diagonal = (mask & (1u << (8u + f))) != 0u;
+	if (blocked == 3u || (blocked != 0u && !diagonal)) { return; }
 	let center = relative(voxel.center);
 	let p = center + corner(face.corners.x);
 	let u = corner(face.corners.y) - corner(face.corners.x);
@@ -99,11 +106,8 @@ fn collect(@builtin(global_invocation_id) id: vec3u) {
 	let area = dot(a.xyw, cross(du.xyw, dv.xyw));
 	// The 3D view reverses handedness. A reflected 4D basis cancels it.
 	let winding = select(0u,1u,area * camera.orientation < 0);
-	if (!visible(f, mid, winding)) { return; }
-	let mask = voxel.neighbors;
-	if ((mask & (1u << face.cells.x)) != 0 && visible(f ^ 1u, mid, winding)) { return; }
-	if ((mask & (1u << face.cells.y)) != 0 && visible(f ^ 2u, mid, winding)) { return; }
-	if ((mask & (1u << (8u + f))) != 0 && visible(f ^ 3u, mid, winding)) { return; }
+	if (!visible(f, mid, winding, blocked)) { return; }
+	if (blocked == 0u && diagonal && visible(f ^ 3u, mid, winding, 0u)) { return; }
 
 	// An affine plane distance reaches its maximum at a corner.
 	// Cull only if every corner is beyond the same 4D projection boundary.

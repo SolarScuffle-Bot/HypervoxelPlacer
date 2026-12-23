@@ -28,7 +28,7 @@ export async function createRenderer(onFailure, portable = false) {
 				throw new GraphicsFailure("download", error)
 			}
 		}
-		const [prefix, common] = await Promise.all([native ? shader("./Clip.wgsl") : "", shader("./Render.wgsl?v=bounds1")])
+		const [prefix, common] = await Promise.all([native ? shader("./Clip.wgsl") : "", shader("./Render.wgsl?v=ridges1")])
 		const module = device.createShaderModule({ code: prefix + common })
 		const errors = (await module.getCompilationInfo()).messages.filter(m => m.type === "error")
 		if (errors.length) throw new GraphicsFailure("shader", errors)

@@ -57,18 +57,17 @@ function drawSquares(camera, scene, paint) {
 
 	// Evaluate both owners of a shared square using the same physical midpoint.
 	/** @param {number} f @param {number} winding */
-	function visible(f, winding) {
+	function visible(f, winding, blocked = 0) {
 		const k = f * 8
 		const a = faces[k + 4], b = faces[k + 5]
+		let inside = !parallel
 		if (!parallel) {
 			const first = corners[faces[k]], last = corners[faces[k + 2]]
-			let inside = true
 			for (let i = 0; i < 4; i++)
 				if (Math.abs(mid[i] - (first[i] + last[i]) / 2) > 0.5) inside = false
-			if (inside) return true
 		}
-		return (mid[a >> 1] * (a & 1 ? 1 : -1) < 0 && faces[k + 6] === winding) ||
-			(mid[b >> 1] * (b & 1 ? 1 : -1) < 0 && faces[k + 7] === winding)
+		return (blocked !== 1 && (inside || mid[a >> 1] * (a & 1 ? 1 : -1) < 0) && faces[k + 6] === winding) ||
+			(blocked !== 2 && (inside || mid[b >> 1] * (b & 1 ? 1 : -1) < 0) && faces[k + 7] === winding)
 	}
 
 	for (let pass = 0; pass <= Number(scene.transparent); pass++) {
@@ -93,6 +92,9 @@ function drawSquares(camera, scene, paint) {
 			const neighbors = words[n + 8]
 			for (let f = 0; f < 24; f++) {
 				const k = f * 8
+				const blocked = ((neighbors >>> faces[k + 4]) & 1) | (((neighbors >>> faces[k + 5]) & 1) << 1)
+				const diagonal = neighbors & (1 << (8 + f))
+				if (blocked === 3 || (blocked && !diagonal)) continue
 				const a = faces[k], b = faces[k + 1], c = faces[k + 2], d = faces[k + 3]
 				if (masks[a] & masks[b] & masks[c] & masks[d]) continue
 				const p = vertices[a], q = vertices[b], r = vertices[d]
@@ -101,10 +103,8 @@ function drawSquares(camera, scene, paint) {
 				const winding = Number(area * handedness < 0)
 				for (let i = 0; i < 4; i++)
 					mid[i] = parallel ? view4[i] : center[i] - camera.eye[i] - view4[i] + (corners[a][i] + corners[c][i]) / 2
-				if (!visible(f, winding)) continue
-				if ((neighbors & (1 << faces[k + 4])) && visible(f ^ 1, winding)) continue
-				if ((neighbors & (1 << faces[k + 5])) && visible(f ^ 2, winding)) continue
-				if ((neighbors & (1 << (8 + f))) && visible(f ^ 3, winding)) continue
+				if (!visible(f, winding, blocked)) continue
+				if (!blocked && diagonal && visible(f ^ 3, winding)) continue
 				const poly = clip([p, q, vertices[c], r], masks[a] | masks[b] | masks[c] | masks[d])
 				if (poly.length >= 3) paint(poly, colors, n + 4)
 			}

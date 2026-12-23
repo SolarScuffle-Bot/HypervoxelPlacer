@@ -41,6 +41,32 @@ for (let a = 0; a < 4; a++) {
 const pairs = directions.flatMap(([a, b, c, d], bit) =>
 	(a || b || c || d) > 0 ? [{ a, b, c, d, bit, opposite: bit ^ (bit < 8 ? 1 : 3) }] : [])
 
+// Around each square there are two axial neighbors and one diagonal.
+// With an axial neighbor the diagonal distinguishes a bend from a flat seam.
+// Otherwise it breaks ties between voxels touching only along this square.
+// Keep the raw masks in CPU padding so one edit can change either relationship.
+const incident = new Int32Array(256)
+for (let mask = 0; mask < 256; mask++)
+	for (let f = 0; f < 24; f++)
+		if (mask & ((1 << faces[f*8+4]) | (1 << faces[f*8+5]))) incident[mask] |= 1 << (8 + f)
+
+/** @param {Int32Array} words @param {number} k */
+function boundary(words, k) {
+	const occupied = words[k + 9]
+	const axial = occupied & 255
+	const bends = incident[axial]
+	words[k + 8] = axial | (occupied & bends) | (words[k + 10] & ~bends & ~255)
+}
+
+/** Glass cannot remove an opaque boundary. Invisible placements never occlude.
+ * @param {Int32Array} words @param {number} k @param {number} bit
+ * @param {number} self @param {number} other @param {boolean} earlier */
+function link(words, k, bit, self, other, earlier) {
+	if (!other) return
+	if (self < 1 || other === 1) words[k + 9] |= bit
+	if (other > self || (other === self && earlier)) words[k + 10] |= bit
+}
+
 export const voxelBytes = 48
 /** Pack integer placement, color and 32 possible neighbors once per edit.
  * @param {Voxel[]} voxels */
@@ -84,12 +110,15 @@ export function packVoxels(voxels) {
 				const k = j * 12
 				if (ints[k] !== x + a || ints[k + 1] !== y + b || ints[k + 2] !== z + c || ints[k + 3] !== w + d) continue
 				const alpha = voxels[j].color[3]
-				if (alpha > color[3]) ints[offset + 8] |= 1 << bit
-				else if (alpha > 0) ints[j * 12 + 8] |= 1 << opposite
+				if (alpha) {
+					link(ints, offset, 1 << bit, color[3], alpha, false)
+					link(ints, k, 1 << opposite, alpha, color[3], true)
+				}
 				break
 			}
 		}
 	}
+	for (let k = 0; k < ints.length; k += 12) boundary(ints, k)
 	return { data, transparent, min, max }
 }
 
@@ -104,7 +133,7 @@ export function intersectsDepth(camera, { min, max }) {
 		lo += Math.min(a, b)
 		hi += Math.max(a, b)
 	}
-	return hi >= camera.near && lo <= camera.far
+	return hi >= camera.range[0] && lo <= camera.far
 }
 
 // Balanced ternary maps the local 3x3x3x3 neighborhood to 81 slots.
@@ -137,7 +166,8 @@ export function createPacking() {
 	function edit({ position, color }) {
 		const [x, y, z, w] = position
 		const opacity = color?.[3] ?? 0
-		let mask = 0, first = count, removed = -1
+		const added = new Int32Array(12)
+		let first = count, removed = -1
 		let transparent = color !== null && opacity < 1
 		const min = color ? [...position] : [Infinity, Infinity, Infinity, Infinity]
 		const max = color ? [...position] : [-Infinity, -Infinity, -Infinity, -Infinity]
@@ -162,11 +192,19 @@ export function createPacking() {
 			const bit = neighborBits[40 - delta]
 			if (!bit) continue
 			// The first nonzero displacement breaks equal-alpha ties lexicographically.
-			const old = words[k + 8]
-			if (!color) words[k + 8] &= ~bit
-			else if (opacity > alpha[i] || (opacity === alpha[i] && (dx || dy || dz || dw) > 0)) words[k + 8] |= bit
-			else if (opacity > 0) mask |= neighborBits[40 + delta]
-			if (words[k + 8] !== old) first = Math.min(first, i)
+			const old = words[k + 9], priority = words[k + 10]
+			if (!color) {
+				words[k + 9] &= ~bit
+				words[k + 10] &= ~bit
+			} else if (opacity) {
+				const earlier = (dx || dy || dz || dw) > 0
+				link(words, k, bit, alpha[i], opacity, earlier)
+				link(added, 0, neighborBits[40 + delta], opacity, alpha[i], !earlier)
+			}
+			if (words[k + 9] !== old || words[k + 10] !== priority) {
+				boundary(words, k)
+				first = Math.min(first, i)
+			}
 		}
 		if (color) {
 			if (removed !== -1) throw new Error("Duplicate placement in renderer")
@@ -182,7 +220,8 @@ export function createPacking() {
 			}
 			words.set(position, count * 12)
 			colors.set(color, count * 12 + 4)
-			words[count * 12 + 8] = mask
+			boundary(added, 0)
+			words.set(added.subarray(8), count * 12 + 8)
 			alpha[count++] = opacity
 		} else {
 			if (removed === -1) throw new Error("Missing placement in renderer")
