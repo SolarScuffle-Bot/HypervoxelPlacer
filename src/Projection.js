@@ -32,24 +32,26 @@ export function cameraMatrices(state, width, height, clip4D = true) {
 	const camera4 = M4.mul_4x4s(M4.rotate_xy(state.xy3), M4.rotate_yz(state.yz3),
 		M4.lookAt([0, 0, state.distance3], M3.ZERO))
 	const distance = state.distance4 * (state.use_hopf_coordinates ? 1 : 2)
-	const near = Math.min(1, distance / 2)
-	const far = Math.max(20, distance + 10)
-	const f = Math.max(20, state.distance3 + 10)
-	const n = Math.min(0.1, state.distance3 / 2)
+	// Preserve the default orbit calibration (4D radius 4, 3D radius 3).
+	// Scaling both planes with radius keeps their ratio fixed through every zoom step.
+	const near = distance / 4
+	const far = distance * 5
+	const d = state.distance3
+	const pivot = d / 30
+	const near3 = 2 * pivot
+	const far3 = d * (20 / 3)
 	const unit = 2 * Math.min(width, height)
 	const x = unit / width, y = unit / height
-	// The original Canvas renderer divided by projected Z at each step.
-	// Put that denominator in clip.w and use a separate monotone depth for WebGPU.
-	const a = f / (f - n)
-	// At close zoom w at the focus shrinks to a*n. A fixed depth bias of n
-	// then clips through the focus. Limit it to 5% of focus w, preserving x/y zoom.
-	const depthBias = Math.min(n, 0.05 * a * (state.distance3 - n))
+	// The perspective divide uses w = a*(z-pivot). Map near3 to 0 and
+	// far3 to w, so the depth buffer and guide clipping use the same planes.
+	const a = far3 / (far3 - pivot)
+	const depthScale = far3 / (far3 - near3)
 	const shear = Math.SQRT1_2
 	// Shear relative to the focus plane so orthogonal modes keep the cursor centered.
 	/** @type {Matrix4} */
 	const lens = state.currentProjection4
-		? [x, 0, 0, 0, 0, y, 0, 0, x * shear, y * shear, 1 / f, 0, -x * shear * state.distance3, -y * shear * state.distance3, 0, 1]
-		: [x, 0, 0, 0, 0, y, 0, 0, 0, 0, a, a, 0, 0, -n * a - depthBias, -n * a]
+		? [x, 0, 0, 0, 0, y, 0, 0, x * shear, y * shear, 1 / (far3 - near3), 0, -x * shear * d, -y * shear * d, -near3 / (far3 - near3), 1]
+		: [x, 0, 0, 0, 0, y, 0, 0, 0, 0, depthScale, a, 0, 0, -near3 * depthScale, -pivot * a]
 	const project3 = M4.mul_4x4(lens, M4.inverse(camera4))
 	const basis = M5.trim_4x4(camera5)
 	const rotation = /** @type {Matrix4} */ (basis.map((_, i) => basis[4 * (i % 4) + Math.floor(i / 4)]))

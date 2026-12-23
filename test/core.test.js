@@ -337,6 +337,22 @@ test("unit grid follows voxel corners and never subdivides them", () => {
 		assert.deepEqual(gridTicks(center), [center - 1.5, center - 0.5, center + 0.5, center + 1.5])
 })
 
+test("both depth ranges scale with orbit radius across exponential zoom", () => {
+	for (const currentProjection4 of [0, 1]) for (const currentProjection5 of [0, 1]) {
+		for (const scale of [2 ** -126, 1.1 ** -80, 1, 1.1 ** 80, 2 ** 30]) {
+			const camera = cameraMatrices({ ...state, currentProjection4, currentProjection5,
+				xy3: 0, yz3: 0, distance3: scale, distance4: scale }, 800, 600)
+			close(camera.near / scale, 0.5)
+			close(camera.far / scale, 10)
+			for (const [ratio, expected] of [[1 / 15, 0], [20 / 3, 1]]) {
+				const [, , z, w] = M4.mul_4x4_4x1(camera.project3, [0, 0, scale * (1 - ratio), 1])
+				assert.ok(w > 0)
+				close(z / w, expected)
+			}
+		}
+	}
+})
+
 test("close 3D orbits keep the focused voxel and its grid corners inside the depth range", () => {
 	for (const distance3 of [0.21, 0.2, 0.19, 0.1]) {
 		for (const xy3 of [0, 0.6, 1.8]) {
@@ -383,7 +399,8 @@ test("grid lines cross voxel edges and reach both cube faces after rotation", ()
 
 test("a grid line through the projection center cannot flash across the cube", () => {
 	for (const xy4 of [-1e-6, 0, 1e-6]) {
-		for (const distance4 of [0.999999, 1, 1.000001]) {
+		// Each eye coordinate advances by distance4/4 toward the focus.
+		for (const distance4 of [2/3 - 1e-6, 2/3, 2/3 + 1e-6]) {
 			const camera = cameraMatrices({ ...state, xy4, distance4 }, 900, 700)
 			assert.equal(gridSegment(camera, [0, -0.5, -0.5, -0.5], 0), null)
 			assert.equal(gridSegment(camera, [0, 0.5, 0.5, 0.5], 0)?.opacity, 1)

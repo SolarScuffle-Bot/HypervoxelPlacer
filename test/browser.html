@@ -130,7 +130,7 @@
 		// between these two views despite a subpixel camera movement.
 		function gridFrame(xy4) {
 			hud.clearRect(-canvas.width/2,-canvas.height/2,canvas.width,canvas.height)
-			drawGrid(cameraMatrices({...base,distance4:1.000001,xy4},canvas.width,canvas.height))
+			drawGrid(cameraMatrices({...base,distance4:2/3 + 1e-6,xy4},canvas.width,canvas.height))
 			return hud.getImageData(0,0,canvas.width,canvas.height).data
 		}
 		const beforeTurn = gridFrame(0), afterTurn = gridFrame(0.000001)
